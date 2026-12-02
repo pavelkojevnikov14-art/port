@@ -555,7 +555,8 @@
 
         const apiErr = json?.error;
         const reason = apiErr?.errors?.[0]?.reason || '';
-        const message = apiErr?.message || `HTTP ${res.status}`;
+        const rawMessage = apiErr?.message || `HTTP ${res.status}`;
+        const message = String(rawMessage).replace(/<[^>]*>/g, '').trim();
         const err = new YouTubeApiError(message, {
           status: res.status,
           reason,
@@ -884,7 +885,18 @@
     }
 
     onProgress({ phase: 'init', message: 'Проверка канала получателя...' });
-    const targetChannel = await client.getMyChannel();
+    let targetChannel = null;
+    try {
+      targetChannel = await client.getMyChannel();
+    } catch (err) {
+      if (err instanceof YouTubeApiError && err.isQuotaExceeded) {
+        summary.stoppedReason = 'quotaExceeded';
+        onLog('Дневная квота YouTube API исчерпана. Прогресс сохранён.', 'warn');
+        await maybeCheckpoint(true);
+        return { targetChannel: null, summary };
+      }
+      throw err;
+    }
     if (!targetChannel) {
       throw new Error(
         'У аккаунта-получателя ещё нет канала YouTube. Откройте youtube.com в этом аккаунте, создайте канал и повторите попытку.'
@@ -899,11 +911,21 @@
 
     if (pendingSubs.length > 0 && skipExistingSubscriptions) {
       onProgress({ phase: 'preflight', message: 'Индексация текущих подписок получателя...' });
-      const existing = await client.listMySubscriptions((count) => {
-        onProgress({ phase: 'preflight', message: `Проверка подписок получателя: ${count}...` });
-      });
-      for (const s of existing) existingSubIds.add(s.channelId);
-      onLog(`В получателе уже есть подписок: ${existingSubIds.size}`, 'info');
+      try {
+        const existing = await client.listMySubscriptions((count) => {
+          onProgress({ phase: 'preflight', message: `Проверка подписок получателя: ${count}...` });
+        });
+        for (const s of existing) existingSubIds.add(s.channelId);
+        onLog(`В получателе уже есть подписок: ${existingSubIds.size}`, 'info');
+      } catch (err) {
+        if (err instanceof YouTubeApiError && err.isQuotaExceeded) {
+          summary.stoppedReason = 'quotaExceeded';
+          onLog('Дневная квота YouTube API исчерпана. Прогресс сохранён.', 'warn');
+          await maybeCheckpoint(true);
+          return { targetChannel, summary };
+        }
+        throw err;
+      }
     }
 
     // 2. Import subscriptions
@@ -984,12 +1006,22 @@
 
     if (activePlaylists.length > 0 && mergePlaylistsByTitle) {
       onProgress({ phase: 'preflight', message: 'Проверка существующих плейлистов получателя...' });
-      const existingPls = await client.listMyPlaylists();
-      for (const pl of existingPls) {
-        const key = pl.title.trim().toLowerCase();
-        if (!existingPlaylistsByTitle.has(key)) {
-          existingPlaylistsByTitle.set(key, pl.sourceId);
+      try {
+        const existingPls = await client.listMyPlaylists();
+        for (const pl of existingPls) {
+          const key = pl.title.trim().toLowerCase();
+          if (!existingPlaylistsByTitle.has(key)) {
+            existingPlaylistsByTitle.set(key, pl.sourceId);
+          }
         }
+      } catch (err) {
+        if (err instanceof YouTubeApiError && err.isQuotaExceeded) {
+          summary.stoppedReason = 'quotaExceeded';
+          onLog('Дневная квота YouTube API исчерпана. Прогресс сохранён.', 'warn');
+          await maybeCheckpoint(true);
+          return { targetChannel, summary };
+        }
+        throw err;
       }
     }
 

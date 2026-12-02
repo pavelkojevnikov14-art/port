@@ -220,6 +220,14 @@
     if (mode && orb) orb.setMode(mode);
   }
 
+  function formatErrorMessage(err, fallback = 'Произошла ошибка.') {
+    if (err && (err.isQuotaExceeded || (err.status === 403 && /quota/i.test(err.message || '')))) {
+      return 'Дневная квота YouTube API (10 000 ед./день, ~200 операций) исчерпана. Прогресс сохранён — квота обновится завтра в 10:00–11:00 МСК, или добавьте ещё один Client ID в ⓘ чтобы продолжить сейчас.';
+    }
+    const raw = (err && err.message) || fallback;
+    return String(raw).replace(/<[^>]*>/g, '').trim();
+  }
+
   function downloadJsonBackup(prefix = 'port-backup') {
     const payload = JSON.stringify(state.portData, null, 2);
     const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
@@ -935,7 +943,7 @@
       if (orb) orb.pulse(0.85);
       showAlert('Выгрузка завершена. Вы можете скачать JSON-бэкап в меню ≡ или сразу начать перенос.', 'ok');
     } catch (err) {
-      showAlert(err.message || 'Ошибка выгрузки из YouTube.', 'err');
+      showAlert(formatErrorMessage(err, 'Ошибка выгрузки из YouTube.'), err?.isQuotaExceeded ? 'warn' : 'err');
     } finally {
       state.isLoadingSource = false;
       renderStage();
@@ -968,7 +976,7 @@
       if (orb) orb.pulse(0.55);
       renderStage();
     } catch (err) {
-      showAlert(err.message || 'Не удалось войти в новый аккаунт.', 'err');
+      showAlert(formatErrorMessage(err, 'Не удалось войти в новый аккаунт.'), err?.isQuotaExceeded ? 'warn' : 'err');
     } finally {
       state.isConnectingTarget = false;
     }
@@ -1034,7 +1042,7 @@
 
       if (summary.stoppedReason === 'quotaExceeded') {
         showAlert(
-          'Дневная квота YouTube API исчерпана. Прогресс сохранён — переключите Client ID в ⓘ или продолжите завтра.',
+          'Дневная квота YouTube API (10 000 ед./день) исчерпана. Прогресс сохранён — квота обновится завтра в 10:00–11:00 МСК, или добавьте ещё один Client ID в ⓘ чтобы продолжить сейчас.',
           'warn'
         );
       } else if (summary.stoppedReason === 'maxOpsReached') {
@@ -1048,8 +1056,9 @@
         showAlert(msg, summary.errors > 0 ? 'warn' : 'ok');
       }
     } catch (err) {
-      appendLog(`Ошибка: ${err.message}`, 'error');
-      showAlert(err.message || 'Ошибка при переносе.', 'err');
+      const msg = formatErrorMessage(err, 'Ошибка при переносе.');
+      appendLog(`Ошибка: ${msg}`, 'error');
+      showAlert(msg, err?.isQuotaExceeded ? 'warn' : 'err');
     } finally {
       state.isRunning = false;
       state.abortController = null;
