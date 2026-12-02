@@ -28,15 +28,17 @@
     clientId: '',
     clientIds: [],
     portData: core.createEmptyPortData(),
-    activeTab: 'subs', // 'subs' | 'playlists' | 'liked'
+    activeTab: 'subs',
     searchQuery: '',
     visibleLimit: PAGE_SIZE,
     expandedPlaylists: new Set(),
     playlistItemLimits: new Map(),
-    likedMode: 'playlist', // 'playlist' | 'rate'
+    likedMode: 'playlist',
     targetToken: '',
     targetChannel: null,
     isRunning: false,
+    isLoadingSource: false,
+    isConnectingTarget: false,
     abortController: null,
     logs: [],
   };
@@ -49,8 +51,9 @@
 
     orbCanvas: document.getElementById('orbCanvas'),
     orbPct: document.getElementById('orbPct'),
-    orbSub: document.getElementById('orbSub'),
     orbStatusLine: document.getElementById('orbStatusLine'),
+    progressTrack: document.getElementById('progressTrack'),
+    progressFill: document.getElementById('progressFill'),
 
     btnOpenOAuthModal: document.getElementById('btnOpenOAuthModal'),
     btnCloseOAuthModal: document.getElementById('btnCloseOAuthModal'),
@@ -67,47 +70,33 @@
     optExportSubs: document.getElementById('optExportSubs'),
     optExportPlaylists: document.getElementById('optExportPlaylists'),
     optExportLiked: document.getElementById('optExportLiked'),
+    menuQuotaSummary: document.getElementById('menuQuotaSummary'),
+    btnOpenExplorerMenu: document.getElementById('btnOpenExplorerMenu'),
     btnDownloadJsonMenu: document.getElementById('btnDownloadJsonMenu'),
     btnResetAll: document.getElementById('btnResetAll'),
 
-    sourceDropTile: document.getElementById('sourceDropTile'),
-    sourceTileValue: document.getElementById('sourceTileValue'),
-    sourceTileMeta: document.getElementById('sourceTileMeta'),
+    btnLoadSourceOAuth: document.getElementById('btnLoadSourceOAuth'),
+    sourceDot: document.getElementById('sourceDot'),
     sourceChannelChip: document.getElementById('sourceChannelChip'),
     sourceChannelAvatar: document.getElementById('sourceChannelAvatar'),
     sourceChannelName: document.getElementById('sourceChannelName'),
-    btnLoadSourceOAuth: document.getElementById('btnLoadSourceOAuth'),
-    btnPickFiles: document.getElementById('btnPickFiles'),
-    fileInput: document.getElementById('fileInput'),
-    clientIdMiniPill: document.getElementById('clientIdMiniPill'),
+    btnOpenExplorer: document.getElementById('btnOpenExplorer'),
+    sourceTileSub: document.getElementById('sourceTileSub'),
 
-    targetTileValue: document.getElementById('targetTileValue'),
-    targetTileMeta: document.getElementById('targetTileMeta'),
+    sourceDropTile: document.getElementById('sourceDropTile'),
+    dropSubText: document.getElementById('dropSubText'),
+    fileInput: document.getElementById('fileInput'),
+
+    btnConnectTarget: document.getElementById('btnConnectTarget'),
+    targetDot: document.getElementById('targetDot'),
     targetChannelChip: document.getElementById('targetChannelChip'),
     targetChannelAvatar: document.getElementById('targetChannelAvatar'),
     targetChannelName: document.getElementById('targetChannelName'),
     sameChannelWarning: document.getElementById('sameChannelWarning'),
-    btnConnectTarget: document.getElementById('btnConnectTarget'),
-    targetStatusPill: document.getElementById('targetStatusPill'),
+    targetTileSub: document.getElementById('targetTileSub'),
 
-    tileSubs: document.getElementById('tileSubs'),
-    subsTileValue: document.getElementById('subsTileValue'),
-    subsTileMeta: document.getElementById('subsTileMeta'),
-    subsProgressPill: document.getElementById('subsProgressPill'),
-
-    tilePlaylists: document.getElementById('tilePlaylists'),
-    playlistsTileValue: document.getElementById('playlistsTileValue'),
-    playlistsTileMeta: document.getElementById('playlistsTileMeta'),
-    playlistsProgressPill: document.getElementById('playlistsProgressPill'),
-
-    quotaTitle: document.getElementById('quotaTitle'),
-    quotaMeta: document.getElementById('quotaMeta'),
-    quotaBadge: document.getElementById('quotaBadge'),
-    progressTrack: document.getElementById('progressTrack'),
-    progressFill: document.getElementById('progressFill'),
     btnStartTransfer: document.getElementById('btnStartTransfer'),
     btnPauseTransfer: document.getElementById('btnPauseTransfer'),
-    btnSaveProgress: document.getElementById('btnSaveProgress'),
     btnToggleLog: document.getElementById('btnToggleLog'),
     logBox: document.getElementById('logBox'),
 
@@ -132,7 +121,7 @@
 
   const orb = window.YTPortOrb ? window.YTPortOrb.createPlasmaOrb(els.orbCanvas) : null;
 
-  /* --- IndexedDB async persistence (handles 10,000+ items cleanly) --- */
+  /* --- IndexedDB persistence for thousands of videos --- */
   function openDb() {
     return new Promise((resolve, reject) => {
       if (!window.indexedDB) {
@@ -222,9 +211,8 @@
     els.globalAlert.classList.add('hidden');
   }
 
-  function setOrbReadout({ pct = null, sub = null, line = null, mode = null } = {}) {
+  function setOrbReadout({ pct = null, line = null, mode = null } = {}) {
     if (pct !== null) els.orbPct.textContent = pct;
-    if (sub !== null) els.orbSub.textContent = sub;
     if (line !== null) els.orbStatusLine.textContent = line;
     if (mode && orb) orb.setMode(mode);
   }
@@ -246,13 +234,13 @@
     return new Promise((resolve, reject) => {
       const clientId = state.clientId.trim();
       if (!clientId) {
-        reject(new Error('Сначала добавьте Google OAuth Client ID (иконка ⓘ вверху слева).'));
+        reject(new Error('Добавьте Google OAuth Client ID в настройках (ⓘ вверху слева).'));
         return;
       }
       if (window.location.protocol === 'file:') {
         reject(
           new Error(
-            'Google OAuth не работает с file://. Запустите локальный сервер: python3 -m http.server 8080.'
+            'Google OAuth не работает с file://. Откройте сайт по HTTPS или через локальный сервер.'
           )
         );
         return;
@@ -260,7 +248,7 @@
       if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
         reject(
           new Error(
-            'Google Identity Services ещё не загружен или заблокирован блокировщиком рекламы.'
+            'Google Identity Services ещё не загрузился или заблокирован блокировщиком.'
           )
         );
         return;
@@ -281,7 +269,7 @@
         error_callback: (err) => {
           reject(
             new Error(
-              (err && err.message) || 'Окно авторизации Google было закрыто или заблокировано.'
+              (err && err.message) || 'Окно авторизации Google было закрыто.'
             )
           );
         },
@@ -394,9 +382,9 @@
           state.clientId = cid;
           localStorage.setItem(STORAGE_KEYS.clientId, cid);
           state.targetToken = '';
-          renderTiles();
+          renderStage();
           renderSavedClients();
-          showAlert('Активный OAuth Client ID переключён. Войдите в аккаунт-получатель и нажмите «Продолжить».', 'ok');
+          showAlert('Client ID переключён. Войдите в новый аккаунт и нажмите «Продолжить».', 'ok');
         });
         actions.appendChild(useBtn);
       } else {
@@ -410,7 +398,6 @@
       delBtn.type = 'button';
       delBtn.className = 'btn btn-sm';
       delBtn.textContent = '×';
-      delBtn.title = 'Удалить';
       delBtn.addEventListener('click', () => {
         state.clientIds = state.clientIds.filter((x) => x !== cid);
         if (state.clientId === cid) {
@@ -418,7 +405,7 @@
           localStorage.setItem(STORAGE_KEYS.clientId, state.clientId);
         }
         localStorage.setItem(STORAGE_KEYS.clientIds, JSON.stringify(state.clientIds));
-        renderTiles();
+        renderStage();
         renderSavedClients();
       });
 
@@ -428,24 +415,15 @@
     }
   }
 
-  function renderTiles() {
+  function renderStage() {
     const d = state.portData;
     const hasData = hasAnyData(d);
     const totalVideos = d.playlists.reduce((acc, pl) => acc + pl.items.length, 0);
+    const est = core.estimateQuota(d, { likedMode: state.likedMode });
+    const overall = computeOverallProgress();
 
-    // Client ID status pill
-    if (state.clientId.trim()) {
-      els.clientIdMiniPill.textContent =
-        state.clientIds.length > 1
-          ? `OAuth · ${state.clientIds.length} проекта`
-          : 'OAuth задан';
-      els.clientIdMiniPill.className = 'pill ok';
-    } else {
-      els.clientIdMiniPill.textContent = 'OAuth не задан';
-      els.clientIdMiniPill.className = 'pill';
-    }
-
-    // Source Tile
+    // Left: Old Account tile
+    els.sourceDot.classList.toggle('on', hasData || Boolean(d.sourceChannel));
     if (d.sourceChannel) {
       els.sourceChannelChip.classList.remove('hidden');
       els.sourceChannelName.textContent = d.sourceChannel.title;
@@ -455,19 +433,25 @@
       } else {
         els.sourceChannelAvatar.classList.add('hidden');
       }
-      els.sourceTileValue.textContent = 'Источник готов';
-      els.sourceTileMeta.textContent = `${d.subscriptions.length.toLocaleString('ru-RU')} подп. · ${totalVideos.toLocaleString('ru-RU')} видео`;
-    } else if (hasData) {
-      els.sourceChannelChip.classList.add('hidden');
-      els.sourceTileValue.textContent = 'Файлы загружены';
-      els.sourceTileMeta.textContent = `${d.subscriptions.length.toLocaleString('ru-RU')} подп. · ${totalVideos.toLocaleString('ru-RU')} видео`;
+      els.sourceTileSub.textContent = 'Нажмите для смены';
     } else {
       els.sourceChannelChip.classList.add('hidden');
-      els.sourceTileValue.textContent = 'Источник';
-      els.sourceTileMeta.textContent = 'OAuth или перетащите CSV / JSON';
+      els.sourceTileSub.textContent = state.clientId.trim()
+        ? 'Войти и выгрузить'
+        : 'Настройте OAuth в ⓘ';
     }
 
-    // Target Tile
+    if (hasData) {
+      els.btnOpenExplorer.classList.remove('hidden');
+      els.btnOpenExplorer.textContent = `${d.subscriptions.length.toLocaleString('ru-RU')} подп. · ${totalVideos.toLocaleString('ru-RU')} видео`;
+      els.dropSubText.textContent = 'Добавить ещё CSV или JSON';
+    } else {
+      els.btnOpenExplorer.classList.add('hidden');
+      els.dropSubText.textContent = 'Takeout CSV или JSON бэкап';
+    }
+
+    // Right: New Account tile
+    els.targetDot.classList.toggle('on', Boolean(state.targetChannel));
     if (state.targetChannel) {
       els.targetChannelChip.classList.remove('hidden');
       els.targetChannelName.textContent = state.targetChannel.title;
@@ -477,99 +461,34 @@
       } else {
         els.targetChannelAvatar.classList.add('hidden');
       }
-      els.targetTileValue.textContent = 'Получатель готов';
-      els.targetTileMeta.textContent = state.targetChannel.id;
-      els.targetStatusPill.textContent = 'Подключён';
-      els.targetStatusPill.className = 'pill ok';
+      els.targetTileSub.textContent = 'Готов к импорту';
+      els.btnConnectTarget.classList.remove('glow-periwinkle');
+      els.btnConnectTarget.classList.add('glow-coral');
 
       const same = d.sourceChannel && d.sourceChannel.id === state.targetChannel.id;
       els.sameChannelWarning.classList.toggle('hidden', !same);
     } else {
       els.targetChannelChip.classList.add('hidden');
       els.sameChannelWarning.classList.add('hidden');
-      els.targetTileValue.textContent = 'Получатель';
-      els.targetTileMeta.textContent = 'Куда перенести данные';
-      els.targetStatusPill.textContent = 'Не подключён';
-      els.targetStatusPill.className = 'pill';
+      els.targetTileSub.textContent = 'Войти для импорта';
+      els.btnConnectTarget.classList.remove('glow-coral');
+      els.btnConnectTarget.classList.add('glow-periwinkle');
     }
 
-    // Subscriptions Tile
-    const subsSelected = d.subscriptions.filter((s) => s.selected !== false).length;
-    const subsDone = d.subscriptions.filter((s) => s.selected !== false && s.status !== 'pending').length;
-    els.subsTileValue.textContent = `${d.subscriptions.length.toLocaleString('ru-RU')} подписок`;
-    els.subsTileMeta.textContent = hasData
-      ? `Выбрано: ${subsSelected.toLocaleString('ru-RU')} · Готово: ${subsDone.toLocaleString('ru-RU')}`
-      : 'Нажмите для просмотра и фильтра';
-    if (d.subscriptions.length > 0 && subsDone === subsSelected && subsSelected > 0) {
-      els.subsProgressPill.textContent = 'Перенесены';
-      els.subsProgressPill.className = 'pill ok';
-    } else if (subsDone > 0) {
-      els.subsProgressPill.textContent = `${subsDone}/${subsSelected}`;
-      els.subsProgressPill.className = 'pill info';
-    } else {
-      els.subsProgressPill.textContent = 'Ожидает';
-      els.subsProgressPill.className = 'pill';
-    }
-
-    // Playlists & Likes Tile
-    let plItemsSelected = 0;
-    let plItemsDone = 0;
-    for (const pl of d.playlists) {
-      if (pl.selected === false) continue;
-      for (const it of pl.items) {
-        if (it.selected !== false) {
-          plItemsSelected++;
-          if (it.status !== 'pending') plItemsDone++;
-        }
-      }
-    }
-    const likedSelected = d.likedVideos.filter((v) => v.selected !== false).length;
-    const likedDone = d.likedVideos.filter((v) => v.selected !== false && v.status !== 'pending').length;
-
-    els.playlistsTileValue.textContent = `${d.playlists.length.toLocaleString('ru-RU')} плейлистов`;
-    els.playlistsTileMeta.textContent = `${totalVideos.toLocaleString('ru-RU')} видео · ${d.likedVideos.length.toLocaleString('ru-RU')} лайков`;
-
-    const totalPlAndLiked = plItemsSelected + likedSelected;
-    const donePlAndLiked = plItemsDone + likedDone;
-    if (totalPlAndLiked > 0 && donePlAndLiked === totalPlAndLiked) {
-      els.playlistsProgressPill.textContent = 'Перенесены';
-      els.playlistsProgressPill.className = 'pill ok';
-    } else if (donePlAndLiked > 0) {
-      els.playlistsProgressPill.textContent = `${donePlAndLiked}/${totalPlAndLiked}`;
-      els.playlistsProgressPill.className = 'pill info';
-    } else {
-      els.playlistsProgressPill.textContent = 'Ожидает';
-      els.playlistsProgressPill.className = 'pill';
-    }
-
-    // Quota & Transfer Tile
-    const est = core.estimateQuota(d, { likedMode: state.likedMode });
-    const overall = computeOverallProgress();
-
-    els.btnSaveProgress.disabled = !hasData;
+    // Menu modal stats
     els.btnDownloadJsonMenu.disabled = !hasData;
-
-    if (est.writeOps === 0 && overall.finishedSelected > 0) {
-      els.quotaTitle.textContent = 'Все выбранные элементы перенесены';
-      els.quotaMeta.textContent = `Обработано ${overall.finishedSelected.toLocaleString('ru-RU')} объектов`;
-      els.quotaBadge.textContent = 'Готово';
-      els.quotaBadge.className = 'pill ok';
-    } else if (est.writeOps > 0) {
-      els.quotaTitle.textContent = `Осталось ${est.writeOps.toLocaleString('ru-RU')} операций`;
-      els.quotaMeta.textContent =
-        est.daysNeeded <= 1
-          ? `~${est.totalUnits.toLocaleString('ru-RU')} ед. квоты (поместится в 1 день)`
-          : `~${est.totalUnits.toLocaleString('ru-RU')} ед. (~${est.daysNeeded} дн. на 1 проекте или переключите Client ID)`;
-      els.quotaBadge.textContent =
-        est.daysNeeded <= 1 ? `${est.totalUnits.toLocaleString('ru-RU')} ед.` : `~${est.daysNeeded} дн.`;
-      els.quotaBadge.className = est.daysNeeded <= 1 ? 'pill ok' : 'pill warn';
+    els.btnOpenExplorerMenu.disabled = !hasData;
+    if (hasData) {
+      els.menuQuotaSummary.textContent =
+        est.writeOps > 0
+          ? `Осталось ${est.writeOps.toLocaleString('ru-RU')} операций (~${est.totalUnits.toLocaleString('ru-RU')} ед., ~${est.daysNeeded} дн. на 1 проекте). Сохраняется в IndexedDB.`
+          : `Все ${overall.finishedSelected.toLocaleString('ru-RU')} объектов обработаны.`;
     } else {
-      els.quotaTitle.textContent = 'Перенос готов к настройке';
-      els.quotaMeta.textContent = 'Загрузите данные и выберите аккаунт-получатель';
-      els.quotaBadge.textContent = '0 ед. / день';
-      els.quotaBadge.className = 'pill';
+      els.menuQuotaSummary.textContent =
+        'Прогресс автоматически сохраняется в IndexedDB (подходит для тысяч видео).';
     }
 
+    // Center Orb & Action Dock
     if (overall.totalSelected > 0 && overall.finishedSelected > 0) {
       els.progressTrack.classList.remove('hidden');
       els.progressFill.style.width = `${overall.pct}%`;
@@ -577,33 +496,38 @@
       els.progressTrack.classList.add('hidden');
     }
 
-    if (!state.isRunning) {
+    if (!state.isRunning && !state.isLoadingSource) {
       els.btnStartTransfer.textContent =
-        overall.finishedSelected > 0 && est.writeOps > 0 ? 'Продолжить перенос' : 'Начать перенос';
+        overall.finishedSelected > 0 && est.writeOps > 0 ? 'Продолжить' : 'Перенести';
       els.btnStartTransfer.disabled = !(Boolean(state.targetToken) && est.writeOps > 0);
-      setOrbReadout({
-        pct: `${overall.pct}%`,
-        sub:
-          overall.totalSelected === 0
-            ? 'Готов'
-            : est.writeOps === 0
-            ? 'Завершено'
-            : overall.finishedSelected > 0
-            ? 'Пауза'
-            : 'Ожидает',
-        line:
-          overall.totalSelected === 0
-            ? 'Подключите источник или перетащите файлы Google Takeout / JSON'
-            : est.writeOps === 0
-            ? `Готово: ${overall.finishedSelected.toLocaleString('ru-RU')} объектов перенесено`
-            : `${overall.finishedSelected.toLocaleString('ru-RU')} из ${overall.totalSelected.toLocaleString('ru-RU')} выполнено · осталось ${est.writeOps.toLocaleString('ru-RU')}`,
-        mode:
-          overall.totalSelected > 0 && est.writeOps === 0
-            ? 'done'
-            : overall.finishedSelected > 0
-            ? 'paused'
-            : 'idle',
-      });
+
+      if (!hasData) {
+        setOrbReadout({
+          pct: 'Готов',
+          line: 'Войдите в старый аккаунт или импортируйте файлы',
+          mode: 'idle',
+        });
+      } else if (est.writeOps === 0) {
+        setOrbReadout({
+          pct: '100% · Готово',
+          line: `Перенесено ${overall.finishedSelected.toLocaleString('ru-RU')} объектов`,
+          mode: 'done',
+        });
+      } else if (overall.finishedSelected > 0) {
+        setOrbReadout({
+          pct: `${overall.pct}% · Пауза`,
+          line: `Осталось ${est.writeOps.toLocaleString('ru-RU')} операций (~${est.daysNeeded} дн.)`,
+          mode: 'paused',
+        });
+      } else {
+        setOrbReadout({
+          pct: `${est.writeOps.toLocaleString('ru-RU')} операций`,
+          line: state.targetToken
+            ? `Готово к запуску (~${est.daysNeeded} дн. квоты)`
+            : 'Теперь войдите в новый аккаунт справа',
+          mode: 'idle',
+        });
+      }
     }
   }
 
@@ -648,8 +572,7 @@
         return;
       }
 
-      const slice = filtered.slice(0, state.visibleLimit);
-      for (const sub of slice) {
+      for (const sub of filtered.slice(0, state.visibleLimit)) {
         const row = document.createElement('div');
         row.className = 'item-row';
 
@@ -662,7 +585,7 @@
         cb.addEventListener('change', () => {
           sub.selected = cb.checked;
           savePortDataDB(state.portData);
-          renderTiles();
+          renderStage();
         });
 
         const textWrap = document.createElement('div');
@@ -715,7 +638,7 @@
         cb.addEventListener('change', () => {
           pl.selected = cb.checked;
           savePortDataDB(state.portData);
-          renderTiles();
+          renderStage();
         });
 
         const titleWrap = document.createElement('div');
@@ -741,11 +664,8 @@
         toggleBtn.className = 'btn btn-sm';
         toggleBtn.textContent = isExpanded ? 'Скрыть' : 'Видео';
         toggleBtn.addEventListener('click', () => {
-          if (state.expandedPlaylists.has(plKey)) {
-            state.expandedPlaylists.delete(plKey);
-          } else {
-            state.expandedPlaylists.add(plKey);
-          }
+          if (state.expandedPlaylists.has(plKey)) state.expandedPlaylists.delete(plKey);
+          else state.expandedPlaylists.add(plKey);
           renderExplorerList();
         });
 
@@ -764,9 +684,8 @@
               )
             : pl.items;
           const limit = state.playlistItemLimits.get(plKey) || PAGE_SIZE;
-          const itemSlice = matchingItems.slice(0, limit);
 
-          for (const item of itemSlice) {
+          for (const item of matchingItems.slice(0, limit)) {
             const itemRow = document.createElement('div');
             itemRow.className = 'item-row';
 
@@ -779,7 +698,7 @@
             itemCb.addEventListener('change', () => {
               item.selected = itemCb.checked;
               savePortDataDB(state.portData);
-              renderTiles();
+              renderStage();
             });
 
             const itemText = document.createElement('div');
@@ -806,7 +725,7 @@
             moreBtn.type = 'button';
             moreBtn.className = 'btn btn-sm';
             const rem = matchingItems.length - limit;
-            moreBtn.textContent = `Показать ещё ${Math.min(200, rem)} (осталось ${rem.toLocaleString('ru-RU')})`;
+            moreBtn.textContent = `Показать ещё ${Math.min(200, rem)} (${rem.toLocaleString('ru-RU')} осталось)`;
             moreBtn.addEventListener('click', () => {
               state.playlistItemLimits.set(plKey, limit + 200);
               renderExplorerList();
@@ -837,8 +756,7 @@
         return;
       }
 
-      const slice = filtered.slice(0, state.visibleLimit);
-      for (const video of slice) {
+      for (const video of filtered.slice(0, state.visibleLimit)) {
         const row = document.createElement('div');
         row.className = 'item-row';
 
@@ -851,7 +769,7 @@
         cb.addEventListener('change', () => {
           video.selected = cb.checked;
           savePortDataDB(state.portData);
-          renderTiles();
+          renderStage();
         });
 
         const textWrap = document.createElement('div');
@@ -885,7 +803,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-sm';
-    btn.textContent = `Показать ещё ${Math.min(200, remaining)} (осталось ${remaining.toLocaleString('ru-RU')})`;
+    btn.textContent = `Показать ещё ${Math.min(200, remaining)} (${remaining.toLocaleString('ru-RU')} осталось)`;
     btn.addEventListener('click', () => {
       state.visibleLimit += 200;
       renderExplorerList();
@@ -907,7 +825,7 @@
       for (const v of d.likedVideos) v.selected = selectAll;
     }
     savePortDataDB(state.portData);
-    renderTiles();
+    renderStage();
     renderExplorerList();
   }
 
@@ -915,7 +833,7 @@
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
 
-    setOrbReadout({ sub: 'ЧТЕНИЕ', line: 'Обработка загруженных файлов...', mode: 'active' });
+    setOrbReadout({ pct: 'Чтение', line: 'Обработка файлов...', mode: 'active' });
 
     const descriptors = await Promise.all(
       files.map(async (f) => ({
@@ -926,7 +844,7 @@
 
     const { data, warnings } = core.parseImportedFiles(descriptors);
     if (!hasAnyData(data)) {
-      renderTiles();
+      renderStage();
       showAlert(
         warnings[0] || 'В выбранных файлах не найдено подписок или плейлистов.',
         'warn'
@@ -960,28 +878,37 @@
     }
 
     await savePortDataDB(state.portData);
-    if (orb) orb.pulse(0.7);
-    renderTiles();
+    if (orb) orb.pulse(0.75);
+    renderStage();
     if (!els.modalExplorer.classList.contains('hidden')) {
       renderExplorerList();
     }
 
     const totalVideos = data.playlists.reduce((acc, pl) => acc + pl.items.length, 0);
     if (warnings.length > 0) {
-      showAlert(`Файлы загружены с замечаниями: ${warnings.join(' ')}`, 'warn');
+      showAlert(`Загружено с замечаниями: ${warnings.join(' ')}`, 'warn');
     } else {
       showAlert(
-        `Загружено: подписок ${data.subscriptions.length.toLocaleString('ru-RU')}, плейлистов ${data.playlists.length} (${totalVideos.toLocaleString('ru-RU')} видео), лайков ${data.likedVideos.length.toLocaleString('ru-RU')}.`,
+        `Загружено: подписок ${data.subscriptions.length.toLocaleString('ru-RU')}, плейлистов ${data.playlists.length} (${totalVideos.toLocaleString('ru-RU')} видео).`,
         'ok'
       );
     }
   }
 
   async function handleLoadSourceOAuth() {
+    if (state.isLoadingSource || state.isRunning) return;
     hideAlert();
+
+    if (!state.clientId.trim()) {
+      renderSavedClients();
+      openModal(els.modalOAuth);
+      showAlert('Сначала вставьте ваш Google OAuth Client ID.', 'warn');
+      return;
+    }
+
     try {
-      els.btnLoadSourceOAuth.disabled = true;
-      setOrbReadout({ pct: '···', sub: 'ЭКСПОРТ', line: 'Авторизация в Google...', mode: 'active' });
+      state.isLoadingSource = true;
+      setOrbReadout({ pct: 'Экспорт', line: 'Авторизация в старом аккаунте...', mode: 'active' });
 
       const token = await requestGoogleToken(SCOPES.read);
       const client = core.createYouTubeClient({ accessToken: token });
@@ -991,12 +918,12 @@
         includeSubscriptions: els.optExportSubs.checked,
         includePlaylists: els.optExportPlaylists.checked,
         includeLiked: els.optExportLiked.checked,
-        onProgress: ({ stage, current, total, message }) => {
-          let pctText = '···';
-          if (total > 0 && current > 0) {
-            pctText = `${Math.min(99, Math.round((current / total) * 100))}%`;
-          }
-          setOrbReadout({ pct: pctText, sub: stage === 'channel' ? 'ПОИСК' : 'ЭКСПОРТ', line: message });
+        onProgress: ({ current, total, message }) => {
+          const pctText =
+            total > 0 && current > 0
+              ? `Экспорт · ${Math.min(99, Math.round((current / total) * 100))}%`
+              : 'Экспорт...';
+          setOrbReadout({ pct: pctText, line: message });
           pulseCounter++;
           if (orb && pulseCounter % 3 === 0) orb.pulse(0.35);
         },
@@ -1004,37 +931,45 @@
 
       state.portData = exported;
       await savePortDataDB(state.portData);
-      if (orb) orb.pulse(0.8);
-      renderTiles();
-      showAlert('Экспорт из источника завершён. Можете скачать JSON-бэкап или сразу начать перенос.', 'ok');
+      if (orb) orb.pulse(0.85);
+      showAlert('Выгрузка завершена. Вы можете скачать JSON-бэкап в меню ≡ или сразу начать перенос.', 'ok');
     } catch (err) {
-      renderTiles();
-      showAlert(err.message || 'Ошибка загрузки из YouTube.', 'err');
+      showAlert(err.message || 'Ошибка выгрузки из YouTube.', 'err');
     } finally {
-      els.btnLoadSourceOAuth.disabled = false;
+      state.isLoadingSource = false;
+      renderStage();
     }
   }
 
   async function handleConnectTarget() {
+    if (state.isConnectingTarget || state.isRunning) return;
     hideAlert();
+
+    if (!state.clientId.trim()) {
+      renderSavedClients();
+      openModal(els.modalOAuth);
+      showAlert('Сначала вставьте ваш Google OAuth Client ID.', 'warn');
+      return;
+    }
+
     try {
-      els.btnConnectTarget.disabled = true;
+      state.isConnectingTarget = true;
       const token = await requestGoogleToken(SCOPES.write);
       const client = core.createYouTubeClient({ accessToken: token });
       const channel = await client.getMyChannel();
       if (!channel) {
         throw new Error(
-          'У выбранного аккаунта нет канала YouTube. Откройте youtube.com, создайте канал и попробуйте снова.'
+          'У выбранного аккаунта нет канала YouTube. Откройте youtube.com, создайте канал и повторите.'
         );
       }
       state.targetToken = token;
       state.targetChannel = channel;
-      if (orb) orb.pulse(0.5);
-      renderTiles();
+      if (orb) orb.pulse(0.55);
+      renderStage();
     } catch (err) {
-      showAlert(err.message || 'Не удалось подключить аккаунт-получатель.', 'err');
+      showAlert(err.message || 'Не удалось войти в новый аккаунт.', 'err');
     } finally {
-      els.btnConnectTarget.disabled = false;
+      state.isConnectingTarget = false;
     }
   }
 
@@ -1045,7 +980,6 @@
     state.isRunning = true;
     state.abortController = new AbortController();
     els.btnStartTransfer.disabled = true;
-    els.btnConnectTarget.disabled = true;
     els.btnPauseTransfer.classList.remove('hidden');
     els.progressTrack.classList.remove('hidden');
 
@@ -1055,7 +989,6 @@
 
     setOrbReadout({
       pct: `${overallBefore.pct}%`,
-      sub: 'ПЕРЕНОС',
       line: 'Подготовка к переносу...',
       mode: 'active',
     });
@@ -1065,8 +998,8 @@
 
     appendLog(
       maxOps > 0
-        ? `Старт пакетного переноса (лимит пакета: ${maxOps} операций)...`
-        : 'Старт переноса данных в аккаунт-получатель...',
+        ? `Старт пакетного переноса (лимит: ${maxOps} операций)...`
+        : 'Старт переноса в новый аккаунт...',
       'info'
     );
 
@@ -1088,11 +1021,9 @@
           const doneNow = Math.min(totalGoal, overallBefore.finishedSelected + opsDoneInRun);
           const pct = totalGoal > 0 ? Math.min(100, Math.round((doneNow / totalGoal) * 100)) : 100;
           els.progressFill.style.width = `${pct}%`;
-          setOrbReadout({ pct: `${pct}%`, sub: 'ПЕРЕНОС', line: message });
+          setOrbReadout({ pct: `${pct}%`, line: message });
         },
-        onLog: (msg, level) => {
-          appendLog(msg, level);
-        },
+        onLog: (msg, level) => appendLog(msg, level),
         onCheckpoint: async (updatedData) => {
           await savePortDataDB(updatedData);
         },
@@ -1102,16 +1033,16 @@
 
       if (summary.stoppedReason === 'quotaExceeded') {
         showAlert(
-          'Дневная квота YouTube API исчерпана. Прогресс сохранён в IndexedDB — можете переключить OAuth Client ID в ⓘ или продолжить завтра с этого же места.',
+          'Дневная квота YouTube API исчерпана. Прогресс сохранён — переключите Client ID в ⓘ или продолжите завтра.',
           'warn'
         );
       } else if (summary.stoppedReason === 'maxOpsReached') {
-        appendLog(`Достигнут лимит пакета (${maxOps} операций). Прогресс сохранён.`, 'warn');
-        showAlert(`Пакет из ${maxOps} операций выполнен и сохранён. Нажмите «Продолжить перенос» для следующего пакета.`, 'ok');
+        appendLog(`Пакет из ${maxOps} операций завершён. Прогресс сохранён.`, 'warn');
+        showAlert(`Пакет из ${maxOps} операций выполнен. Нажмите «Продолжить» для следующего.`, 'ok');
       } else if (summary.stoppedReason === 'aborted') {
-        appendLog('Перенос поставлен на паузу пользователем.', 'warn');
+        appendLog('Перенос поставлен на паузу.', 'warn');
       } else {
-        const msg = `Перенос завершён: подписок +${summary.subscribed} (пропущено ${summary.subscriptionsSkipped}), плейлистов +${summary.playlistsCreated}, видео +${summary.videosAdded}, лайков +${summary.likedRated}, ошибок ${summary.errors}.`;
+        const msg = `Готово: подписок +${summary.subscribed} (пропущено ${summary.subscriptionsSkipped}), плейлистов +${summary.playlistsCreated}, видео +${summary.videosAdded}, лайков +${summary.likedRated}, ошибок ${summary.errors}.`;
         appendLog(msg, 'success');
         showAlert(msg, summary.errors > 0 ? 'warn' : 'ok');
       }
@@ -1122,8 +1053,7 @@
       state.isRunning = false;
       state.abortController = null;
       els.btnPauseTransfer.classList.add('hidden');
-      els.btnConnectTarget.disabled = false;
-      renderTiles();
+      renderStage();
     }
   }
 
@@ -1135,7 +1065,7 @@
     modal.classList.add('hidden');
   }
 
-  function openExplorer(tab) {
+  function openExplorer(tab = 'subs') {
     state.activeTab = tab;
     state.visibleLimit = PAGE_SIZE;
     renderExplorerList();
@@ -1171,7 +1101,7 @@
       state.portData = core.normalizePortData(storedData);
     }
 
-    // Modal handlers
+    // Top bar modals
     els.btnOpenOAuthModal.addEventListener('click', () => {
       renderSavedClients();
       openModal(els.modalOAuth);
@@ -1181,7 +1111,10 @@
       if (e.target === els.modalOAuth) closeModal(els.modalOAuth);
     });
 
-    els.btnOpenMenuModal.addEventListener('click', () => openModal(els.modalMenu));
+    els.btnOpenMenuModal.addEventListener('click', () => {
+      renderStage();
+      openModal(els.modalMenu);
+    });
     els.btnCloseMenu.addEventListener('click', () => closeModal(els.modalMenu));
     els.modalMenu.addEventListener('click', (e) => {
       if (e.target === els.modalMenu) closeModal(els.modalMenu);
@@ -1192,23 +1125,18 @@
       if (e.target === els.modalExplorer) closeModal(els.modalExplorer);
     });
 
-    els.tileSubs.addEventListener('click', () => openExplorer('subs'));
-    els.tileSubs.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        openExplorer('subs');
-      }
+    els.btnOpenExplorer.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openExplorer('subs');
     });
-    els.tilePlaylists.addEventListener('click', () => openExplorer('playlists'));
-    els.tilePlaylists.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        openExplorer('playlists');
-      }
+    els.btnOpenExplorerMenu.addEventListener('click', () => {
+      closeModal(els.modalMenu);
+      openExplorer('subs');
     });
 
     els.btnCloseAlert.addEventListener('click', hideAlert);
 
+    // OAuth Client ID save
     els.btnSaveClientId.addEventListener('click', () => {
       const val = els.oauthClientIdInput.value.trim();
       if (!val) return;
@@ -1220,33 +1148,44 @@
       localStorage.setItem(STORAGE_KEYS.clientIds, JSON.stringify(state.clientIds));
       els.oauthClientIdInput.value = '';
       renderSavedClients();
-      renderTiles();
+      renderStage();
       showAlert('OAuth Client ID добавлен и активирован.', 'ok');
     });
 
     els.btnCopyOrigin.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(els.currentOriginCode.textContent);
-        els.btnCopyOrigin.textContent = 'Скопировано!';
+        els.btnCopyOrigin.textContent = 'Скопировано';
         setTimeout(() => {
           els.btnCopyOrigin.textContent = 'Копировать';
         }, 1600);
       } catch (_) {}
     });
 
+    // Main tiles click & keyboard
     els.btnLoadSourceOAuth.addEventListener('click', handleLoadSourceOAuth);
+    els.btnLoadSourceOAuth.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleLoadSourceOAuth();
+      }
+    });
+
     els.btnConnectTarget.addEventListener('click', handleConnectTarget);
+    els.btnConnectTarget.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleConnectTarget();
+      }
+    });
+
     els.btnStartTransfer.addEventListener('click', handleStartTransfer);
     els.btnPauseTransfer.addEventListener('click', () => {
       if (state.abortController) state.abortController.abort();
     });
 
-    els.btnSaveProgress.addEventListener('click', () => downloadJsonBackup('port-progress'));
     els.btnDownloadJsonMenu.addEventListener('click', () => downloadJsonBackup('port-backup'));
-
-    els.btnToggleLog.addEventListener('click', () => {
-      els.logBox.classList.toggle('hidden');
-    });
+    els.btnToggleLog.addEventListener('click', () => els.logBox.classList.toggle('hidden'));
 
     els.btnResetAll.addEventListener('click', async () => {
       if (state.isRunning) return;
@@ -1262,7 +1201,7 @@
       await clearPortDataDB();
       hideAlert();
       closeModal(els.modalMenu);
-      renderTiles();
+      renderStage();
     });
 
     // Explorer tabs & search
@@ -1300,17 +1239,22 @@
       radio.addEventListener('change', (e) => {
         state.likedMode = e.target.value;
         localStorage.setItem(STORAGE_KEYS.likedMode, state.likedMode);
-        renderTiles();
+        renderStage();
       });
     });
 
-    // File picker & drag-and-drop directly on Source tile
-    els.btnPickFiles.addEventListener('click', () => els.fileInput.click());
+    // File drop tile
+    els.sourceDropTile.addEventListener('click', () => els.fileInput.click());
+    els.sourceDropTile.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        els.fileInput.click();
+      }
+    });
     els.fileInput.addEventListener('change', (e) => {
       handleFiles(e.target.files);
       e.target.value = '';
     });
-
     els.sourceDropTile.addEventListener('dragover', (e) => {
       e.preventDefault();
       els.sourceDropTile.classList.add('dragover');
@@ -1324,7 +1268,7 @@
       handleFiles(e.dataTransfer.files);
     });
 
-    renderTiles();
+    renderStage();
   }
 
   init();
