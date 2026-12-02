@@ -14,6 +14,9 @@
     legacyData: 'yt_port_saved_data_v1',
   };
 
+  const DEFAULT_CLIENT_ID =
+    '198667858252-ltpaevka8uujg41pgg6rr5jf0vgg93dc.apps.googleusercontent.com';
+
   const IDB_NAME = 'yt_port_db_v1';
   const IDB_STORE = 'state';
   const IDB_KEY = 'portData';
@@ -25,8 +28,8 @@
   };
 
   const state = {
-    clientId: '',
-    clientIds: [],
+    clientId: DEFAULT_CLIENT_ID,
+    clientIds: [DEFAULT_CLIENT_ID],
     portData: core.createEmptyPortData(),
     activeTab: 'subs',
     searchQuery: '',
@@ -436,9 +439,7 @@
       els.sourceTileSub.textContent = 'Нажмите для смены';
     } else {
       els.sourceChannelChip.classList.add('hidden');
-      els.sourceTileSub.textContent = state.clientId.trim()
-        ? 'Войти и выгрузить'
-        : 'Настройте OAuth в ⓘ';
+      els.sourceTileSub.textContent = 'Войти через Google';
     }
 
     if (hasData) {
@@ -470,7 +471,7 @@
     } else {
       els.targetChannelChip.classList.add('hidden');
       els.sameChannelWarning.classList.add('hidden');
-      els.targetTileSub.textContent = 'Войти для импорта';
+      els.targetTileSub.textContent = 'Войти через Google';
       els.btnConnectTarget.classList.remove('glow-coral');
       els.btnConnectTarget.classList.add('glow-periwinkle');
     }
@@ -1080,11 +1081,14 @@
       els.currentOriginCode.textContent = window.location.origin;
     }
 
-    state.clientId = localStorage.getItem(STORAGE_KEYS.clientId) || '';
+    state.clientId = localStorage.getItem(STORAGE_KEYS.clientId) || DEFAULT_CLIENT_ID;
     try {
       const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.clientIds) || '[]');
       if (Array.isArray(list)) state.clientIds = list;
     } catch (_) {}
+    if (!state.clientIds.includes(DEFAULT_CLIENT_ID)) {
+      state.clientIds.push(DEFAULT_CLIENT_ID);
+    }
     if (state.clientId && !state.clientIds.includes(state.clientId)) {
       state.clientIds.unshift(state.clientId);
     }
