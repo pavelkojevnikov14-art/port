@@ -111,3 +111,40 @@ test('importToSpotify searches tracks, handles not-found, creates playlist, and 
   assert.equal(data.playlists[0].tracks[0].status, 'done');
   assert.equal(data.playlists[0].tracks[1].status, 'not_found');
 });
+
+test('parseSmartMusicInput recognizes numbered lists, durations, share text, multi-line web copy, and Yandex URLs', () => {
+  const numbered = [
+    '1. Кино - Группа крови 4:45',
+    '2) Земфира — Искала (03:32)',
+    'Послушай «Кукушка» — Кино на Яндекс Музыке: https://music.yandex.ru/album/123/track/456',
+  ].join('\n');
+
+  const res1 = music.parseSmartMusicInput(numbered, 'Мой микс');
+  assert.equal(res1.playlists.length, 1);
+  assert.equal(res1.playlists[0].tracks.length, 3);
+  assert.equal(res1.playlists[0].tracks[0].artist, 'Кино');
+  assert.equal(res1.playlists[0].tracks[0].title, 'Группа крови');
+  assert.equal(res1.playlists[0].tracks[1].artist, 'Земфира');
+  assert.equal(res1.playlists[0].tracks[2].title, 'Кукушка');
+  assert.equal(res1.playlists[0].tracks[2].artist, 'Кино');
+
+  const multilineWeb = [
+    '1',
+    'Blinding Lights',
+    'The Weeknd',
+    '3:20',
+    '2',
+    'Starboy',
+    'The Weeknd',
+    '3:50',
+  ].join('\n');
+
+  const res2 = music.parseSmartMusicInput(multilineWeb);
+  assert.equal(res2.playlists[0].tracks.length, 2);
+  assert.equal(res2.playlists[0].tracks[0].title, 'Blinding Lights');
+  assert.equal(res2.playlists[0].tracks[0].artist, 'The Weeknd');
+
+  const urlRes = music.parseSmartMusicInput('https://music.yandex.ru/users/pavel/playlists/1003');
+  assert.equal(urlRes.yandexUrl, 'https://music.yandex.ru/users/pavel/playlists/1003');
+});
+

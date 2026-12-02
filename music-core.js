@@ -137,12 +137,28 @@
     return rows;
   }
 
+  function extractYandexPlaylistUrl(text) {
+    const match = String(text || '').match(
+      /https?:\/\/music\.yandex\.(?:ru|com|by|kz|uz)\/(?:users\/[^/\s]+\/playlists\/\d+|playlists\/[A-Za-z0-9._-]+)[^\s]*/i
+    );
+    return match ? match[0] : '';
+  }
+
+  function stripDurationAndNoise(line) {
+    return String(line || '')
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/^\s*(?:\d+[.)]\s*|[•·▪▫◦–—-]\s+)/, '')
+      .replace(/\s+\(?\d{1,2}:\d{2}(?::\d{2})?\)?\s*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   /**
-   * Parse plain text lines like "Artist - Track Title" or "Artist — Track Title".
-   * Supports optional "# Playlist Name" section headers.
+   * Smart parser for plain text, Yandex Music share text, numbered lists,
+   * tab-separated lines, and multi-line track blocks (Title / Artist / 3:45).
    */
   function parsePlainTrackList(text, defaultPlaylistTitle = 'Импорт треков') {
-    const lines = String(text || '')
+    const rawLines = String(text || '')
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
@@ -153,17 +169,109 @@
       tracks: [],
     };
 
-    for (const line of lines) {
-      if (line.startsWith('#')) {
-        if (current.tracks.length > 0) {
-          playlists.push(normalizePlaylist(current, playlists.length));
+    const pushCurrent = () => {
+      if (current.tracks.length > 0) {
+        playlists.push(normalizePlaylist(current, playlists.length));
+      }
+    };
+
+    // Detect multi-line Yandex Music web UI copy-paste pattern (contains standalone duration lines like "3:45")
+    const durationOnlyRe = /^\d{1,2}:\d{2}(?::\d{2})?$/;
+    const hasStandaloneDurations = rawLines.some((l) => durationOnlyRe.test(l));
+
+    if (hasStandaloneDurations) {
+      let buffer = [];
+      const flushBuffer = () => {
+        const cleaned = buffer
+          .filter((l) => !/^\d+$/.test(l) && !durationOnlyRe.test(l) && !/^https?:\/\//i.test(l))
+          .map(stripDurationAndNoise)
+          .filter(Boolean);
+        if (cleaned.length >= 2) {
+          current.tracks.push(
+            normalizeTrack(
+              { title: cleaned[0], artist: cleaned[1], album: cleaned[2] || '' },
+              current.tracks.length
+            )
+          );
+        } else if (cleaned.length === 1) {
+          const sep = cleaned[0].match(/^(.+?)\s+[—–-]\s+(.+)$/);
+          if (sep) {
+            current.tracks.push(
+              normalizeTrack({ artist: sep[1], title: sep[2] }, current.tracks.length)
+            );
+          }
         }
+        buffer = [];
+      };
+
+      for (const line of rawLines) {
+        if (line.startsWith('#')) {
+          flushBuffer();
+          pushCurrent();
+          current = {
+            title: line.replace(/^#+\s*/, '').trim() || defaultPlaylistTitle,
+            tracks: [],
+          };
+          continue;
+        }
+        if (durationOnlyRe.test(line)) {
+          flushBuffer();
+          continue;
+        }
+        buffer.push(line);
+      }
+      flushBuffer();
+      pushCurrent();
+      if (playlists.length > 0) return playlists;
+      current = { title: defaultPlaylistTitle, tracks: [] };
+    }
+
+    for (const rawLine of rawLines) {
+      if (rawLine.startsWith('#')) {
+        pushCurrent();
         current = {
-          title: line.replace(/^#+\s*/, '').trim() || defaultPlaylistTitle,
+          title: rawLine.replace(/^#+\s*/, '').trim() || defaultPlaylistTitle,
           tracks: [],
         };
         continue;
       }
+
+      // Skip standalone URLs or pure index numbers
+      if (/^https?:\/\/\S+$/i.test(rawLine) || /^\d+$/.test(rawLine)) {
+        continue;
+      }
+
+      // Yandex Mobile "Share" format: Послушай «Title» — Artist на Яндекс Музыке: https://...
+      const shareMatch = rawLine.match(/«([^»]+)»\s*[—–-]\s*(.+?)(?:\s+на\s+Яндекс|\s+https?:|$)/i);
+      if (shareMatch) {
+        current.tracks.push(
+          normalizeTrack(
+            { title: shareMatch[1].trim(), artist: stripDurationAndNoise(shareMatch[2]) },
+            current.tracks.length
+          )
+        );
+        continue;
+      }
+
+      // Tab-separated (e.g. Artist \t Title)
+      if (rawLine.includes('\t')) {
+        const parts = rawLine
+          .split('\t')
+          .map((p) => stripDurationAndNoise(p))
+          .filter(Boolean);
+        if (parts.length >= 2) {
+          current.tracks.push(
+            normalizeTrack(
+              { artist: parts[0], title: parts[1], album: parts[2] || '' },
+              current.tracks.length
+            )
+          );
+          continue;
+        }
+      }
+
+      const line = stripDurationAndNoise(rawLine);
+      if (!line) continue;
 
       // Split on " — ", " – ", or " - "
       const sepMatch = line.match(/^(.+?)\s+[—–-]\s+(.+)$/);
@@ -181,11 +289,37 @@
       }
     }
 
-    if (current.tracks.length > 0) {
-      playlists.push(normalizePlaylist(current, playlists.length));
+    pushCurrent();
+    return playlists;
+  }
+
+  function parseSmartMusicInput(text, defaultTitle = 'Яндекс Музыка') {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return { playlists: [], likedTracks: [], yandexUrl: '' };
+
+    const yandexUrl = extractYandexPlaylistUrl(trimmed);
+
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      const { data } = parseMusicFiles([{ name: 'pasted.json', text: trimmed }], 'yandex');
+      if (data.playlists.length > 0 || data.likedTracks.length > 0) {
+        return { playlists: data.playlists, likedTracks: data.likedTracks, yandexUrl };
+      }
     }
 
-    return playlists;
+    // Check if CSV header
+    const firstLine = trimmed.split(/\r?\n/)[0].toLowerCase();
+    if (
+      firstLine.includes(',') &&
+      (firstLine.includes('track') || firstLine.includes('artist') || firstLine.includes('название'))
+    ) {
+      const { data } = parseMusicFiles([{ name: 'pasted.csv', text: trimmed }], 'yandex');
+      if (data.playlists.length > 0 || data.likedTracks.length > 0) {
+        return { playlists: data.playlists, likedTracks: data.likedTracks, yandexUrl };
+      }
+    }
+
+    const playlists = parsePlainTrackList(trimmed, defaultTitle);
+    return { playlists, likedTracks: [], yandexUrl };
   }
 
   function parseMusicFiles(files, sourceService = 'yandex') {
@@ -804,7 +938,9 @@
   return {
     createEmptyMusicData,
     normalizeMusicData,
+    extractYandexPlaylistUrl,
     parsePlainTrackList,
+    parseSmartMusicInput,
     parseMusicFiles,
     exportMusicToText,
     exportMusicToCsv,

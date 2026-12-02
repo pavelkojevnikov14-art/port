@@ -396,26 +396,28 @@
       </div>
     </div>
 
-    <!-- Modal: Paste Track List (for Yandex Music -> Spotify) -->
+    <!-- Modal: Smart Music Input (for Yandex Music -> Spotify) -->
     <div id="modalMusicPaste" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="musicPasteTitle">
       <div class="modal-card" style="max-width: 580px">
         <div class="modal-header">
-          <h2 id="musicPasteTitle">Список треков (Яндекс Музыка)</h2>
+          <h2 id="musicPasteTitle">Треки из Яндекс Музыки</h2>
           <button id="btnCloseMusicPaste" class="btn btn-sm" type="button">Закрыть</button>
         </div>
         <div class="modal-body">
           <p class="muted-text">
-            Вставьте треки по одному на строку в формате <code>Исполнитель - Название</code>.
-            Плейлисты можно разделять строками вида <code># Название плейлиста</code>.
+            Вставьте любой текст со списком треков: <code>Исполнитель - Название</code>,
+            нумерованный список, скопированные треки прямо со страницы Яндекс Музыки, JSON или CSV.
+            Плейлисты можно разделять строками <code># Название</code>.
           </p>
           <textarea
             id="musicPasteTextarea"
             class="input mono"
-            placeholder="# Любимые&#10;Кино - Группа крови&#10;Земфира - Искала&#10;&#10;# В дорогу&#10;Daft Punk - Get Lucky"
+            placeholder="# Любимые&#10;Кино - Группа крови&#10;Земфира — Искала&#10;&#10;# В дорогу&#10;Daft Punk - Get Lucky"
           ></textarea>
-          <div class="btn-row" style="justify-content: flex-end">
+          <div class="field-row" style="justify-content: space-between">
+            <span id="musicPastePreview" class="pill">Ожидание текста</span>
             <button id="btnApplyMusicPaste" class="btn btn-glow" type="button">
-              Загрузить треки
+              Распознать и добавить
             </button>
           </div>
         </div>

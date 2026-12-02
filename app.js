@@ -165,6 +165,7 @@
     modalMusicPaste: document.getElementById('modalMusicPaste'),
     btnCloseMusicPaste: document.getElementById('btnCloseMusicPaste'),
     musicPasteTextarea: document.getElementById('musicPasteTextarea'),
+    musicPastePreview: document.getElementById('musicPastePreview'),
     btnApplyMusicPaste: document.getElementById('btnApplyMusicPaste'),
 
     modalMusicExport: document.getElementById('modalMusicExport'),
@@ -1688,27 +1689,62 @@
       openModal(els.modalMusicPaste);
     });
 
-    // Music paste modal
+    // Music paste modal with live smart recognition
     els.btnCloseMusicPaste.addEventListener('click', () => closeModal(els.modalMusicPaste));
     els.modalMusicPaste.addEventListener('click', (e) => {
       if (e.target === els.modalMusicPaste) closeModal(els.modalMusicPaste);
+    });
+    els.musicPasteTextarea.addEventListener('input', () => {
+      if (!musicCore) return;
+      const text = els.musicPasteTextarea.value.trim();
+      if (!text) {
+        els.musicPastePreview.textContent = 'Ожидание текста';
+        els.musicPastePreview.className = 'pill';
+        return;
+      }
+      const parsed = musicCore.parseSmartMusicInput(text, 'Яндекс Музыка');
+      const total = countMusicTracks({ playlists: parsed.playlists, likedTracks: parsed.likedTracks });
+      if (total > 0) {
+        els.musicPastePreview.textContent = `Распознано: ${total} треков`;
+        els.musicPastePreview.className = 'pill ok';
+      } else if (parsed.yandexUrl) {
+        els.musicPastePreview.textContent = 'Найдена ссылка Яндекс Музыки';
+        els.musicPastePreview.className = 'pill warn';
+      } else {
+        els.musicPastePreview.textContent = 'Треки не распознаны';
+        els.musicPastePreview.className = 'pill';
+      }
     });
     els.btnApplyMusicPaste.addEventListener('click', () => {
       if (!musicCore) return;
       const text = els.musicPasteTextarea.value.trim();
       if (!text) return;
-      const pls = musicCore.parsePlainTrackList(text, 'Яндекс Музыка');
-      if (pls.length === 0) {
-        showAlert('Не удалось распознать треки. Используйте формат «Исполнитель - Название».', 'warn');
+      const parsed = musicCore.parseSmartMusicInput(text, 'Яндекс Музыка');
+      const total = countMusicTracks({ playlists: parsed.playlists, likedTracks: parsed.likedTracks });
+
+      if (total === 0 && parsed.yandexUrl) {
+        showAlert(
+          'Яндекс Музыка запрещает сторонним сайтам читать ссылки напрямую (CORS). Откройте этот плейлист в браузере, выделите и скопируйте список треков (или выгрузите TXT/CSV/JSON) и вставьте сюда — Port сам разберёт названия и исполнителей.',
+          'warn'
+        );
         return;
       }
-      state.musicData.playlists.push(...pls);
+
+      if (total === 0) {
+        showAlert('Не удалось распознать треки. Попробуйте формат «Исполнитель - Название».', 'warn');
+        return;
+      }
+
+      state.musicData.playlists.push(...parsed.playlists);
+      state.musicData.likedTracks.push(...parsed.likedTracks);
       saveMusicDataLocal();
       closeModal(els.modalMusicPaste);
       els.musicPasteTextarea.value = '';
+      els.musicPastePreview.textContent = 'Ожидание текста';
+      els.musicPastePreview.className = 'pill';
       if (orb) orb.pulse(0.7);
       renderStage();
-      showAlert(`Добавлено треков: ${countMusicTracks({ playlists: pls })}.`, 'ok');
+      showAlert(`Распознано и добавлено треков: ${total}.`, 'ok');
     });
 
     // Music export modal
