@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Port — Перенос YouTube</title>
+    <title>Port — Перенос YouTube, Spotify и Яндекс Музыки</title>
     <meta
       name="description"
-      content="Минималистичное приложение Port для переноса подписок, плейлистов с тысячами видео и понравившихся YouTube между Google-аккаунтами."
+      content="Минималистичное приложение Port для переноса подписок и плейлистов YouTube, а также музыки между Spotify и Яндекс Музыкой."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -25,7 +25,7 @@
           id="btnOpenOAuthModal"
           class="icon-btn"
           type="button"
-          title="OAuth и проекты квоты"
+          title="Настройки OAuth (YouTube / Spotify)"
           aria-label="Настройка OAuth"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -52,10 +52,34 @@
         </button>
       </header>
 
+      <!-- Step 1: Platform Switcher -->
+      <nav class="mode-bar" aria-label="Выбор сервиса переноса">
+        <div class="mode-switch" role="tablist">
+          <button
+            id="modeYoutubeBtn"
+            class="mode-btn active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+          >
+            YouTube
+          </button>
+          <button
+            id="modeMusicBtn"
+            class="mode-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+          >
+            Spotify ⇄ Яндекс
+          </button>
+        </div>
+      </nav>
+
       <!-- File protocol notice -->
       <div id="fileProtocolBanner" class="banner warn hidden" role="alert">
         <span>
-          Открыто как <code>file://</code>. Для Google OAuth откройте по HTTPS или через
+          Открыто как <code>file://</code>. Для OAuth откройте по HTTPS или через
           <code>python3 -m http.server 8080</code>.
         </span>
       </div>
@@ -66,10 +90,10 @@
         <button id="btnCloseAlert" class="btn btn-sm" type="button">OK</button>
       </div>
 
-      <!-- Clean 3-Zone Stage: Left (Old + Files) | Center (Large Orb) | Right (New) -->
+      <!-- Clean 3-Zone Stage: Left (Source + Files) | Center (Large Orb) | Right (Target) -->
       <main class="stage-grid">
-        <!-- LEFT: Old Account + File Import -->
-        <div class="side-col">
+        <!-- LEFT: YouTube Source -->
+        <div id="ytLeftCol" class="side-col">
           <section
             id="btnLoadSourceOAuth"
             class="tile tile-account glow-peach"
@@ -118,7 +142,57 @@
           </section>
         </div>
 
-        <!-- CENTER: Large Sculptural Plasma Orb -->
+        <!-- LEFT: Music Source (Spotify or Yandex Music) -->
+        <div id="musicLeftCol" class="side-col hidden">
+          <section
+            id="btnMusicSourceAction"
+            class="tile tile-account glow-amber"
+            role="button"
+            tabindex="0"
+            aria-label="Источник музыки"
+          >
+            <div class="tile-head">
+              <span id="musicSourceDot" class="tile-status-dot"></span>
+              <div class="tile-dots" aria-hidden="true">
+                <span></span><span></span><span></span><span></span>
+              </div>
+            </div>
+
+            <div class="tile-body">
+              <div id="musicSourceChip" class="channel-chip hidden">
+                <img id="musicSourceAvatar" alt="" />
+                <span id="musicSourceUser"></span>
+              </div>
+
+              <button id="btnOpenMusicStats" class="data-link-btn hidden" type="button">
+                0 плейлистов · 0 треков
+              </button>
+
+              <div id="musicSourceTitle" class="tile-title">Яндекс Музыка</div>
+              <div id="musicSourceSub" class="tile-sub">Вставить список или CSV/JSON</div>
+            </div>
+          </section>
+
+          <section
+            id="musicDropTile"
+            class="tile tile-drop glow-graphite"
+            role="button"
+            tabindex="0"
+            aria-label="Импорт файлов музыки"
+          >
+            <div class="tile-title">Импорт файлов</div>
+            <div id="musicDropSub" class="tile-sub">TXT, CSV или JSON треков</div>
+            <input
+              id="musicFileInput"
+              type="file"
+              accept=".txt,.csv,.json,text/plain,text/csv,application/json"
+              multiple
+              class="hidden"
+            />
+          </section>
+        </div>
+
+        <!-- CENTER: Large Sculptural Plasma Orb (shared across YouTube & Music) -->
         <section class="orb-stage" aria-label="Статус переноса">
           <div class="orb-wrap">
             <canvas id="orbCanvas" class="orb-canvas"></canvas>
@@ -134,17 +208,30 @@
             </div>
           </div>
 
-          <div class="action-dock">
+          <!-- YouTube Actions -->
+          <div id="ytActionDock" class="action-dock">
             <button id="btnStartTransfer" class="btn btn-glow" type="button" disabled>
               Перенести
             </button>
             <button id="btnPauseTransfer" class="btn hidden" type="button">Пауза</button>
             <button id="btnToggleLog" class="btn btn-sm hidden" type="button">Лог</button>
           </div>
+
+          <!-- Music Actions -->
+          <div id="musicActionDock" class="action-dock hidden">
+            <button id="btnSwapMusicDir" class="btn btn-sm" type="button" title="Поменять направление">
+              ⇄ Направление
+            </button>
+            <button id="btnStartMusicTransfer" class="btn btn-glow" type="button" disabled>
+              Перенести
+            </button>
+            <button id="btnPauseMusicTransfer" class="btn hidden" type="button">Пауза</button>
+            <button id="btnToggleMusicLog" class="btn btn-sm hidden" type="button">Лог</button>
+          </div>
         </section>
 
-        <!-- RIGHT: New Account -->
-        <div class="side-col">
+        <!-- RIGHT: YouTube New Account -->
+        <div id="ytRightCol" class="side-col">
           <section
             id="btnConnectTarget"
             class="tile tile-account glow-periwinkle"
@@ -172,60 +259,197 @@
             </div>
           </section>
         </div>
+
+        <!-- RIGHT: Music Target (Spotify or Yandex Music) -->
+        <div id="musicRightCol" class="side-col hidden">
+          <section
+            id="btnMusicTargetAction"
+            class="tile tile-account glow-mint"
+            role="button"
+            tabindex="0"
+            aria-label="Получатель музыки"
+          >
+            <div class="tile-head">
+              <span id="musicTargetDot" class="tile-status-dot"></span>
+              <div class="tile-dots" aria-hidden="true">
+                <span></span><span></span><span></span><span></span>
+              </div>
+            </div>
+
+            <div class="tile-body">
+              <div id="musicTargetChip" class="channel-chip hidden">
+                <img id="musicTargetAvatar" alt="" />
+                <span id="musicTargetUser"></span>
+              </div>
+
+              <div id="musicTargetTitle" class="tile-title">Spotify</div>
+              <div id="musicTargetSub" class="tile-sub">Войти через Spotify</div>
+            </div>
+          </section>
+        </div>
       </main>
 
       <!-- Optional Compact Log Drawer -->
       <div id="logBox" class="log-box hidden" aria-live="polite"></div>
     </div>
 
-    <!-- Modal: OAuth & Multi-Project Quota Setup -->
+    <!-- Modal: OAuth Settings (YouTube & Spotify) -->
     <div id="modalOAuth" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="oauthModalTitle">
       <div class="modal-card">
         <div class="modal-header">
-          <h2 id="oauthModalTitle">Google OAuth и квоты</h2>
+          <h2 id="oauthModalTitle">Подключение аккаунтов (OAuth)</h2>
           <button id="btnCloseOAuthModal" class="btn btn-sm" type="button">Закрыть</button>
         </div>
         <div class="modal-body">
-          <div class="panel-dark">
-            <h3>OAuth Client ID</h3>
-            <p class="muted-text">
-              Один проект Google Cloud даёт 10 000 ед./день (~200 записей). Для тысяч видео можно
-              добавить несколько Client ID и переключаться между ними — прогресс сохраняется в IndexedDB.
-            </p>
-            <div class="field-row">
-              <input
-                id="oauthClientIdInput"
-                class="input mono"
-                type="text"
-                placeholder="1234567890-abcdefg.apps.googleusercontent.com"
-                autocomplete="off"
-              />
-              <button id="btnSaveClientId" class="btn btn-glow btn-sm" type="button">
-                Добавить
-              </button>
-            </div>
-            <div id="savedClientsList" style="display: flex; flex-direction: column; gap: 6px"></div>
+          <div class="tabs">
+            <button id="oauthTabYt" class="tab-btn active" type="button">YouTube</button>
+            <button id="oauthTabSp" class="tab-btn" type="button">Spotify</button>
+            <button id="oauthTabYm" class="tab-btn" type="button">Яндекс Музыка</button>
           </div>
 
-          <div class="panel-dark">
-            <h3>Быстрая настройка (2 минуты)</h3>
-            <ol class="guide-list">
-              <li>Откройте <strong>console.cloud.google.com</strong> и создайте проект.</li>
-              <li>В <strong>APIs &amp; Services → Library</strong> включите <strong>YouTube Data API v3</strong>.</li>
-              <li>В <strong>OAuth consent screen</strong> выберите <em>External</em> и добавьте оба Gmail в <em>Test users</em>.</li>
-              <li>В <strong>Credentials → Create Credentials → OAuth client ID</strong> выберите <em>Web application</em>.</li>
-              <li>
-                В <em>Authorized JavaScript origins</em> добавьте:
+          <!-- YouTube OAuth Pane -->
+          <div id="oauthPaneYt" style="display: flex; flex-direction: column; gap: 12px">
+            <div class="panel-dark">
+              <h3>YouTube OAuth Client ID</h3>
+              <p class="muted-text">
+                Основной Client ID уже встроен. Можно добавить дополнительные проекты (10 000 ед./день
+                на каждый проект) для ускорения переноса тысяч видео.
+              </p>
+              <div class="field-row">
+                <input
+                  id="oauthClientIdInput"
+                  class="input mono"
+                  type="text"
+                  placeholder="1234567890-abcdefg.apps.googleusercontent.com"
+                  autocomplete="off"
+                />
+                <button id="btnSaveClientId" class="btn btn-glow btn-sm" type="button">
+                  Добавить
+                </button>
+              </div>
+              <div id="savedClientsList" style="display: flex; flex-direction: column; gap: 6px"></div>
+            </div>
+
+            <div class="panel-dark">
+              <h3>Authorized JavaScript origin</h3>
+              <div class="field-row">
                 <code id="currentOriginCode">https://pavelkojevnikov14-art.github.io</code>
                 <button id="btnCopyOrigin" class="btn btn-sm" type="button">Копировать</button>
-              </li>
-            </ol>
+              </div>
+            </div>
+          </div>
+
+          <!-- Spotify OAuth Pane -->
+          <div id="oauthPaneSp" class="hidden" style="display: flex; flex-direction: column; gap: 12px">
+            <div class="panel-dark">
+              <h3>Spotify Client ID (PKCE, без секрета)</h3>
+              <p class="muted-text">
+                Создайте бесплатное приложение на <strong>developer.spotify.com/dashboard</strong>,
+                добавьте Redirect URI ниже и вставьте Client ID сюда.
+              </p>
+              <div class="field-row">
+                <input
+                  id="spotifyClientIdInput"
+                  class="input mono"
+                  type="text"
+                  placeholder="32-символьный Spotify Client ID"
+                  autocomplete="off"
+                />
+                <button id="btnSaveSpotifyClientId" class="btn btn-glow btn-sm" type="button">
+                  Сохранить
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-dark">
+              <h3>Redirect URI для Spotify Dashboard</h3>
+              <div class="field-row">
+                <code id="spotifyRedirectCode">https://pavelkojevnikov14-art.github.io/port/</code>
+                <button id="btnCopySpotifyRedirect" class="btn btn-sm" type="button">Копировать</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Yandex Music Info Pane -->
+          <div id="oauthPaneYm" class="hidden" style="display: flex; flex-direction: column; gap: 12px">
+            <div class="panel-dark">
+              <h3>Как перенести из Яндекс Музыки в Spotify</h3>
+              <p class="muted-text">
+                Яндекс Музыка блокирует прямые запросы из сторонних сайтов (CORS), поэтому быстрее
+                всего выгрузить треки в список <code>Исполнитель - Название</code> или JSON/CSV и
+                загрузить в Port — а Spotify автоматически найдёт и добавит их в ваши плейлисты.
+              </p>
+              <p class="muted-text">
+                Также можно просто вставить список треков текстом прямо на карточке «Яндекс Музыка».
+              </p>
+            </div>
+            <div class="panel-dark">
+              <h3>Обратно: Spotify → Яндекс Музыка</h3>
+              <p class="muted-text">
+                Войдите в Spotify слева, нажмите «Перенести / Скачать» — Port выгрузит все ваши
+                плейлисты и лайки в готовый <code>.txt</code> (формат <code>Исполнитель - Трек</code>),
+                <code>.csv</code> или <code>.json</code> для импорта в Яндекс Музыку.
+              </p>
+            </div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Modal: High-Scale Data Explorer (1000+ subs, thousands of videos) -->
+    <!-- Modal: Paste Track List (for Yandex Music -> Spotify) -->
+    <div id="modalMusicPaste" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="musicPasteTitle">
+      <div class="modal-card" style="max-width: 580px">
+        <div class="modal-header">
+          <h2 id="musicPasteTitle">Список треков (Яндекс Музыка)</h2>
+          <button id="btnCloseMusicPaste" class="btn btn-sm" type="button">Закрыть</button>
+        </div>
+        <div class="modal-body">
+          <p class="muted-text">
+            Вставьте треки по одному на строку в формате <code>Исполнитель - Название</code>.
+            Плейлисты можно разделять строками вида <code># Название плейлиста</code>.
+          </p>
+          <textarea
+            id="musicPasteTextarea"
+            class="input mono"
+            placeholder="# Любимые&#10;Кино - Группа крови&#10;Земфира - Искала&#10;&#10;# В дорогу&#10;Daft Punk - Get Lucky"
+          ></textarea>
+          <div class="btn-row" style="justify-content: flex-end">
+            <button id="btnApplyMusicPaste" class="btn btn-glow" type="button">
+              Загрузить треки
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Music Export Result (Spotify -> Yandex Music) -->
+    <div id="modalMusicExport" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="musicExportTitle">
+      <div class="modal-card" style="max-width: 560px">
+        <div class="modal-header">
+          <h2 id="musicExportTitle">Экспорт для Яндекс Музыки</h2>
+          <button id="btnCloseMusicExport" class="btn btn-sm" type="button">Закрыть</button>
+        </div>
+        <div class="modal-body">
+          <p id="musicExportSummary" class="muted-text"></p>
+          <div class="btn-row">
+            <button id="btnDownloadMusicTxt" class="btn btn-glow btn-sm" type="button">
+              Скачать .TXT (Исполнитель - Трек)
+            </button>
+            <button id="btnDownloadMusicCsv" class="btn btn-sm" type="button">
+              Скачать .CSV
+            </button>
+            <button id="btnDownloadMusicJson" class="btn btn-sm" type="button">
+              Скачать .JSON
+            </button>
+            <button id="btnCopyMusicTxt" class="btn btn-sm" type="button">
+              Копировать список
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: High-Scale Data Explorer (YouTube) -->
     <div id="modalExplorer" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="explorerTitle">
       <div class="modal-card" style="max-width: 760px">
         <div class="modal-header">
@@ -315,7 +539,7 @@
         </div>
         <div class="modal-body">
           <div class="panel-dark">
-            <h3>Что выгружать из старого аккаунта</h3>
+            <h3>Что выгружать из старого аккаунта YouTube</h3>
             <label class="check-row">
               <input id="optExportSubs" type="checkbox" checked />
               <span>Подписки на каналы</span>
@@ -352,6 +576,7 @@
     </div>
 
     <script src="core.js"></script>
+    <script src="music-core.js"></script>
     <script src="orb.js"></script>
     <script src="app.js"></script>
   </body>

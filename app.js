@@ -2,6 +2,7 @@
   'use strict';
 
   const core = window.YTPortCore;
+  const musicCore = window.PortMusicCore;
   if (!core) {
     console.error('YTPortCore failed to load');
     return;
@@ -12,6 +13,13 @@
     clientIds: 'yt_port_client_ids_v1',
     likedMode: 'yt_port_liked_mode_v1',
     legacyData: 'yt_port_saved_data_v1',
+    appMode: 'port_active_platform_v1',
+    musicDir: 'port_music_direction_v1',
+    spotifyClientId: 'port_spotify_client_id_v1',
+    spotifyPkceVerifier: 'port_spotify_pkce_verifier_v1',
+    spotifyPkceRole: 'port_spotify_pkce_role_v1',
+    spotifyPkceState: 'port_spotify_pkce_state_v1',
+    musicData: 'port_music_data_v1',
   };
 
   const DEFAULT_CLIENT_ID =
@@ -28,9 +36,15 @@
   };
 
   const state = {
+    appMode: 'youtube', // 'youtube' | 'music'
+    musicDir: 'yandex_to_spotify', // 'yandex_to_spotify' | 'spotify_to_yandex'
     clientId: DEFAULT_CLIENT_ID,
     clientIds: [DEFAULT_CLIENT_ID],
+    spotifyClientId: '',
+    spotifyToken: '',
+    spotifyUser: null,
     portData: core.createEmptyPortData(),
+    musicData: musicCore ? musicCore.createEmptyMusicData('yandex') : { playlists: [], likedTracks: [] },
     activeTab: 'subs',
     searchQuery: '',
     visibleLimit: PAGE_SIZE,
@@ -47,6 +61,15 @@
   };
 
   const els = {
+    modeYoutubeBtn: document.getElementById('modeYoutubeBtn'),
+    modeMusicBtn: document.getElementById('modeMusicBtn'),
+    ytLeftCol: document.getElementById('ytLeftCol'),
+    ytRightCol: document.getElementById('ytRightCol'),
+    ytActionDock: document.getElementById('ytActionDock'),
+    musicLeftCol: document.getElementById('musicLeftCol'),
+    musicRightCol: document.getElementById('musicRightCol'),
+    musicActionDock: document.getElementById('musicActionDock'),
+
     fileProtocolBanner: document.getElementById('fileProtocolBanner'),
     globalAlert: document.getElementById('globalAlert'),
     globalAlertText: document.getElementById('globalAlertText'),
@@ -61,11 +84,21 @@
     btnOpenOAuthModal: document.getElementById('btnOpenOAuthModal'),
     btnCloseOAuthModal: document.getElementById('btnCloseOAuthModal'),
     modalOAuth: document.getElementById('modalOAuth'),
+    oauthTabYt: document.getElementById('oauthTabYt'),
+    oauthTabSp: document.getElementById('oauthTabSp'),
+    oauthTabYm: document.getElementById('oauthTabYm'),
+    oauthPaneYt: document.getElementById('oauthPaneYt'),
+    oauthPaneSp: document.getElementById('oauthPaneSp'),
+    oauthPaneYm: document.getElementById('oauthPaneYm'),
     oauthClientIdInput: document.getElementById('oauthClientIdInput'),
     btnSaveClientId: document.getElementById('btnSaveClientId'),
     savedClientsList: document.getElementById('savedClientsList'),
     currentOriginCode: document.getElementById('currentOriginCode'),
     btnCopyOrigin: document.getElementById('btnCopyOrigin'),
+    spotifyClientIdInput: document.getElementById('spotifyClientIdInput'),
+    btnSaveSpotifyClientId: document.getElementById('btnSaveSpotifyClientId'),
+    spotifyRedirectCode: document.getElementById('spotifyRedirectCode'),
+    btnCopySpotifyRedirect: document.getElementById('btnCopySpotifyRedirect'),
 
     btnOpenMenuModal: document.getElementById('btnOpenMenuModal'),
     btnCloseMenu: document.getElementById('btnCloseMenu'),
@@ -103,6 +136,45 @@
     btnToggleLog: document.getElementById('btnToggleLog'),
     logBox: document.getElementById('logBox'),
 
+    // Music DOM
+    btnMusicSourceAction: document.getElementById('btnMusicSourceAction'),
+    musicSourceDot: document.getElementById('musicSourceDot'),
+    musicSourceChip: document.getElementById('musicSourceChip'),
+    musicSourceAvatar: document.getElementById('musicSourceAvatar'),
+    musicSourceUser: document.getElementById('musicSourceUser'),
+    btnOpenMusicStats: document.getElementById('btnOpenMusicStats'),
+    musicSourceTitle: document.getElementById('musicSourceTitle'),
+    musicSourceSub: document.getElementById('musicSourceSub'),
+    musicDropTile: document.getElementById('musicDropTile'),
+    musicDropSub: document.getElementById('musicDropSub'),
+    musicFileInput: document.getElementById('musicFileInput'),
+
+    btnMusicTargetAction: document.getElementById('btnMusicTargetAction'),
+    musicTargetDot: document.getElementById('musicTargetDot'),
+    musicTargetChip: document.getElementById('musicTargetChip'),
+    musicTargetAvatar: document.getElementById('musicTargetAvatar'),
+    musicTargetUser: document.getElementById('musicTargetUser'),
+    musicTargetTitle: document.getElementById('musicTargetTitle'),
+    musicTargetSub: document.getElementById('musicTargetSub'),
+
+    btnSwapMusicDir: document.getElementById('btnSwapMusicDir'),
+    btnStartMusicTransfer: document.getElementById('btnStartMusicTransfer'),
+    btnPauseMusicTransfer: document.getElementById('btnPauseMusicTransfer'),
+    btnToggleMusicLog: document.getElementById('btnToggleMusicLog'),
+
+    modalMusicPaste: document.getElementById('modalMusicPaste'),
+    btnCloseMusicPaste: document.getElementById('btnCloseMusicPaste'),
+    musicPasteTextarea: document.getElementById('musicPasteTextarea'),
+    btnApplyMusicPaste: document.getElementById('btnApplyMusicPaste'),
+
+    modalMusicExport: document.getElementById('modalMusicExport'),
+    btnCloseMusicExport: document.getElementById('btnCloseMusicExport'),
+    musicExportSummary: document.getElementById('musicExportSummary'),
+    btnDownloadMusicTxt: document.getElementById('btnDownloadMusicTxt'),
+    btnDownloadMusicCsv: document.getElementById('btnDownloadMusicCsv'),
+    btnDownloadMusicJson: document.getElementById('btnDownloadMusicJson'),
+    btnCopyMusicTxt: document.getElementById('btnCopyMusicTxt'),
+
     modalExplorer: document.getElementById('modalExplorer'),
     btnCloseExplorer: document.getElementById('btnCloseExplorer'),
     tabSubs: document.getElementById('tabSubs'),
@@ -124,7 +196,7 @@
 
   const orb = window.YTPortOrb ? window.YTPortOrb.createPlasmaOrb(els.orbCanvas) : null;
 
-  /* --- IndexedDB persistence for thousands of videos --- */
+  /* --- IndexedDB persistence --- */
   function openDb() {
     return new Promise((resolve, reject) => {
       if (!window.indexedDB) {
@@ -196,12 +268,27 @@
     localStorage.removeItem(STORAGE_KEYS.legacyData);
   }
 
+  function saveMusicDataLocal() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.musicData, JSON.stringify(state.musicData));
+    } catch (_) {}
+  }
+
   function hasAnyData(data = state.portData) {
     return (
       data.subscriptions.length > 0 ||
       data.playlists.length > 0 ||
       data.likedVideos.length > 0
     );
+  }
+
+  function hasAnyMusicData(data = state.musicData) {
+    return (data.playlists && data.playlists.length > 0) || (data.likedTracks && data.likedTracks.length > 0);
+  }
+
+  function countMusicTracks(data = state.musicData) {
+    const plCount = (data.playlists || []).reduce((acc, p) => acc + (p.tracks ? p.tracks.length : 0), 0);
+    return plCount + (data.likedTracks ? data.likedTracks.length : 0);
   }
 
   function showAlert(message, type = 'warn') {
@@ -228,17 +315,26 @@
     return String(raw).replace(/<[^>]*>/g, '').trim();
   }
 
-  function downloadJsonBackup(prefix = 'port-backup') {
-    const payload = JSON.stringify(state.portData, null, 2);
-    const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+  function downloadFile(content, filename, mime = 'text/plain;charset=utf-8') {
+    const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${prefix}-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  }
+
+  function downloadJsonBackup(prefix = 'port-backup') {
+    const isMusic = state.appMode === 'music';
+    const payload = JSON.stringify(isMusic ? state.musicData : state.portData, null, 2);
+    downloadFile(
+      payload,
+      `${prefix}-${isMusic ? 'music-' : ''}${new Date().toISOString().slice(0, 10)}.json`,
+      'application/json;charset=utf-8'
+    );
   }
 
   function requestGoogleToken(scope) {
@@ -278,16 +374,108 @@
           }
         },
         error_callback: (err) => {
-          reject(
-            new Error(
-              (err && err.message) || 'Окно авторизации Google было закрыто.'
-            )
-          );
+          reject(new Error((err && err.message) || 'Окно авторизации Google было закрыто.'));
         },
       });
 
       tokenClient.requestAccessToken({ prompt: 'select_account' });
     });
+  }
+
+  function getSpotifyRedirectUri() {
+    return `${window.location.origin}${window.location.pathname}`;
+  }
+
+  async function startSpotifyOAuth(role) {
+    if (!musicCore) return;
+    const clientId = state.spotifyClientId.trim();
+    if (!clientId) {
+      openOAuthTab('sp');
+      openModal(els.modalOAuth);
+      showAlert('Укажите ваш Spotify Client ID во вкладке Spotify (ⓘ).', 'warn');
+      return;
+    }
+    if (window.location.protocol === 'file:') {
+      showAlert('Spotify OAuth работает только по HTTPS или http://localhost.', 'warn');
+      return;
+    }
+
+    const { verifier, challenge } = await musicCore.createPkcePair();
+    const stateToken = Math.random().toString(36).slice(2);
+    localStorage.setItem(STORAGE_KEYS.spotifyPkceVerifier, verifier);
+    localStorage.setItem(STORAGE_KEYS.spotifyPkceRole, role);
+    localStorage.setItem(STORAGE_KEYS.spotifyPkceState, stateToken);
+    localStorage.setItem(STORAGE_KEYS.appMode, 'music');
+    localStorage.setItem(STORAGE_KEYS.musicDir, state.musicDir);
+
+    const authUrl = musicCore.buildSpotifyAuthUrl({
+      clientId,
+      redirectUri: getSpotifyRedirectUri(),
+      codeChallenge: challenge,
+      stateToken,
+    });
+    window.location.assign(authUrl);
+  }
+
+  async function handleSpotifyCallbackIfPresent() {
+    if (!musicCore) return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const errParam = params.get('error');
+    if (!code && !errParam) return;
+
+    const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+    window.history.replaceState({}, document.title, cleanUrl);
+
+    if (errParam) {
+      showAlert(`Spotify OAuth: ${errParam}`, 'err');
+      return;
+    }
+
+    const verifier = localStorage.getItem(STORAGE_KEYS.spotifyPkceVerifier) || '';
+    const role = localStorage.getItem(STORAGE_KEYS.spotifyPkceRole) || 'target';
+    const clientId = localStorage.getItem(STORAGE_KEYS.spotifyClientId) || '';
+    localStorage.removeItem(STORAGE_KEYS.spotifyPkceVerifier);
+    localStorage.removeItem(STORAGE_KEYS.spotifyPkceRole);
+    localStorage.removeItem(STORAGE_KEYS.spotifyPkceState);
+
+    if (!verifier || !clientId) return;
+
+    try {
+      state.appMode = 'music';
+      setOrbReadout({ pct: 'Spotify', line: 'Завершение входа в Spotify...', mode: 'active' });
+      const tokenResp = await musicCore.exchangeSpotifyCode({
+        clientId,
+        code,
+        redirectUri: getSpotifyRedirectUri(),
+        codeVerifier: verifier,
+      });
+
+      state.spotifyToken = tokenResp.access_token;
+      const spClient = musicCore.createSpotifyClient({ accessToken: state.spotifyToken });
+      const me = await spClient.getMe();
+      state.spotifyUser = me;
+
+      if (role === 'source') {
+        state.musicDir = 'spotify_to_yandex';
+        localStorage.setItem(STORAGE_KEYS.musicDir, state.musicDir);
+        const exported = await musicCore.exportFromSpotify(spClient, {
+          onProgress: ({ message }) => setOrbReadout({ pct: 'Экспорт', line: message }),
+        });
+        state.musicData = exported;
+        saveMusicDataLocal();
+        showAlert(
+          `Spotify выгружен: ${exported.playlists.length} плейлистов, ${countMusicTracks(exported)} треков.`,
+          'ok'
+        );
+      } else {
+        state.musicDir = 'yandex_to_spotify';
+        localStorage.setItem(STORAGE_KEYS.musicDir, state.musicDir);
+        showAlert(`Spotify подключён (${me.title}). Нажмите «Перенести».`, 'ok');
+      }
+    } catch (err) {
+      showAlert(err.message || 'Ошибка входа в Spotify.', 'err');
+    }
   }
 
   function appendLog(message, type = 'info') {
@@ -299,6 +487,7 @@
     }
 
     els.btnToggleLog.classList.remove('hidden');
+    els.btnToggleMusicLog.classList.remove('hidden');
     const line = document.createElement('div');
     line.className = `log-line ${type}`;
     line.textContent = `[${time}] ${message}`;
@@ -426,7 +615,129 @@
     }
   }
 
+  function renderMusicStage() {
+    const isYandexToSpotify = state.musicDir === 'yandex_to_spotify';
+    const hasMusic = hasAnyMusicData();
+    const trackTotal = countMusicTracks();
+
+    // Swap glow themes on left/right tiles based on direction
+    els.btnMusicSourceAction.classList.toggle('glow-amber', isYandexToSpotify);
+    els.btnMusicSourceAction.classList.toggle('glow-mint', !isYandexToSpotify);
+    els.btnMusicTargetAction.classList.toggle('glow-mint', isYandexToSpotify);
+    els.btnMusicTargetAction.classList.toggle('glow-amber', !isYandexToSpotify);
+
+    if (isYandexToSpotify) {
+      els.musicSourceTitle.textContent = 'Яндекс Музыка';
+      els.musicSourceSub.textContent = hasMusic
+        ? 'Нажмите, чтобы добавить треки'
+        : 'Вставить список треков';
+      els.musicSourceDot.classList.toggle('on', hasMusic);
+      els.musicSourceChip.classList.add('hidden');
+      els.musicDropSub.textContent = 'TXT, CSV или JSON треков';
+
+      els.musicTargetTitle.textContent = 'Spotify';
+      els.musicTargetDot.classList.toggle('on', Boolean(state.spotifyToken));
+      if (state.spotifyUser) {
+        els.musicTargetChip.classList.remove('hidden');
+        els.musicTargetUser.textContent = state.spotifyUser.title;
+        if (state.spotifyUser.thumbnail) {
+          els.musicTargetAvatar.src = state.spotifyUser.thumbnail;
+          els.musicTargetAvatar.classList.remove('hidden');
+        } else {
+          els.musicTargetAvatar.classList.add('hidden');
+        }
+        els.musicTargetSub.textContent = 'Готов к импорту';
+      } else {
+        els.musicTargetChip.classList.add('hidden');
+        els.musicTargetSub.textContent = 'Войти через Spotify';
+      }
+    } else {
+      els.musicSourceTitle.textContent = 'Spotify';
+      els.musicSourceDot.classList.toggle('on', Boolean(state.spotifyToken) || hasMusic);
+      if (state.spotifyUser) {
+        els.musicSourceChip.classList.remove('hidden');
+        els.musicSourceUser.textContent = state.spotifyUser.title;
+        if (state.spotifyUser.thumbnail) {
+          els.musicSourceAvatar.src = state.spotifyUser.thumbnail;
+          els.musicSourceAvatar.classList.remove('hidden');
+        } else {
+          els.musicSourceAvatar.classList.add('hidden');
+        }
+        els.musicSourceSub.textContent = 'Нажмите для смены';
+      } else {
+        els.musicSourceChip.classList.add('hidden');
+        els.musicSourceSub.textContent = 'Войти через Spotify';
+      }
+      els.musicDropSub.textContent = 'Или загрузить CSV / JSON';
+
+      els.musicTargetTitle.textContent = 'Яндекс Музыка';
+      els.musicTargetDot.classList.toggle('on', hasMusic);
+      els.musicTargetChip.classList.add('hidden');
+      els.musicTargetSub.textContent = hasMusic ? 'Скачать список для импорта' : 'Экспорт TXT / CSV / JSON';
+    }
+
+    if (hasMusic) {
+      els.btnOpenMusicStats.classList.remove('hidden');
+      els.btnOpenMusicStats.textContent = `${state.musicData.playlists.length} плейл. · ${trackTotal.toLocaleString('ru-RU')} треков`;
+    } else {
+      els.btnOpenMusicStats.classList.add('hidden');
+    }
+
+    els.btnDownloadJsonMenu.disabled = !hasMusic;
+    els.btnOpenExplorerMenu.disabled = true;
+    els.menuQuotaSummary.textContent = hasMusic
+      ? `Музыка: ${state.musicData.playlists.length} плейлистов и ${trackTotal} треков.`
+      : 'Загрузите треки из Яндекс Музыки или Spotify.';
+
+    if (!state.isRunning) {
+      els.progressTrack.classList.add('hidden');
+      if (isYandexToSpotify) {
+        els.btnStartMusicTransfer.textContent = 'Перенести в Spotify';
+        els.btnStartMusicTransfer.disabled = !(hasMusic && Boolean(state.spotifyToken));
+        setOrbReadout({
+          pct: hasMusic ? `${trackTotal} треков` : 'Готов',
+          line: !hasMusic
+            ? 'Вставьте список треков Яндекс Музыки или загрузите файл'
+            : state.spotifyToken
+            ? 'Готово к переносу в Spotify'
+            : 'Войдите в Spotify справа',
+          mode: hasMusic && state.spotifyToken ? 'idle' : 'idle',
+        });
+      } else {
+        els.btnStartMusicTransfer.textContent = 'Экспорт в Яндекс';
+        els.btnStartMusicTransfer.disabled = !hasMusic;
+        setOrbReadout({
+          pct: hasMusic ? `${trackTotal} треков` : 'Готов',
+          line: hasMusic
+            ? 'Нажмите «Экспорт в Яндекс», чтобы скачать готовый список'
+            : 'Войдите в Spotify слева или загрузите CSV/JSON',
+          mode: hasMusic ? 'done' : 'idle',
+        });
+      }
+    }
+  }
+
   function renderStage() {
+    const isMusic = state.appMode === 'music';
+
+    els.modeYoutubeBtn.classList.toggle('active', !isMusic);
+    els.modeYoutubeBtn.setAttribute('aria-selected', String(!isMusic));
+    els.modeMusicBtn.classList.toggle('active', isMusic);
+    els.modeMusicBtn.setAttribute('aria-selected', String(isMusic));
+
+    els.ytLeftCol.classList.toggle('hidden', isMusic);
+    els.ytRightCol.classList.toggle('hidden', isMusic);
+    els.ytActionDock.classList.toggle('hidden', isMusic);
+
+    els.musicLeftCol.classList.toggle('hidden', !isMusic);
+    els.musicRightCol.classList.toggle('hidden', !isMusic);
+    els.musicActionDock.classList.toggle('hidden', !isMusic);
+
+    if (isMusic) {
+      renderMusicStage();
+      return;
+    }
+
     const d = state.portData;
     const hasData = hasAnyData(d);
     const totalVideos = d.playlists.reduce((acc, pl) => acc + pl.items.length, 0);
@@ -540,7 +851,7 @@
     }
   }
 
-  /* --- High-Scale Chunked Explorer Renderer (1000s of items in <16ms) --- */
+  /* --- YouTube Explorer --- */
   function renderExplorerList() {
     const d = state.portData;
     els.countSubs.textContent = d.subscriptions.length.toLocaleString('ru-RU');
@@ -904,16 +1215,37 @@
     }
   }
 
+  async function handleMusicFiles(fileList) {
+    if (!musicCore) return;
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    setOrbReadout({ pct: 'Чтение', line: 'Обработка музыкальных файлов...', mode: 'active' });
+    const descriptors = await Promise.all(
+      files.map(async (f) => ({ name: f.name, text: await f.text() }))
+    );
+
+    const { data, warnings } = musicCore.parseMusicFiles(
+      descriptors,
+      state.musicDir === 'yandex_to_spotify' ? 'yandex' : 'spotify'
+    );
+    if (!hasAnyMusicData(data)) {
+      renderStage();
+      showAlert(warnings[0] || 'Треки в файлах не найдены.', 'warn');
+      return;
+    }
+
+    state.musicData.playlists.push(...data.playlists);
+    state.musicData.likedTracks.push(...data.likedTracks);
+    saveMusicDataLocal();
+    if (orb) orb.pulse(0.75);
+    renderStage();
+    showAlert(`Загружено треков: ${countMusicTracks(data)}.`, warnings.length ? 'warn' : 'ok');
+  }
+
   async function handleLoadSourceOAuth() {
     if (state.isLoadingSource || state.isRunning) return;
     hideAlert();
-
-    if (!state.clientId.trim()) {
-      renderSavedClients();
-      openModal(els.modalOAuth);
-      showAlert('Сначала вставьте ваш Google OAuth Client ID.', 'warn');
-      return;
-    }
 
     try {
       state.isLoadingSource = true;
@@ -953,13 +1285,6 @@
   async function handleConnectTarget() {
     if (state.isConnectingTarget || state.isRunning) return;
     hideAlert();
-
-    if (!state.clientId.trim()) {
-      renderSavedClients();
-      openModal(els.modalOAuth);
-      showAlert('Сначала вставьте ваш Google OAuth Client ID.', 'warn');
-      return;
-    }
 
     try {
       state.isConnectingTarget = true;
@@ -1067,6 +1392,79 @@
     }
   }
 
+  async function handleStartMusicTransfer() {
+    if (!musicCore || state.isRunning) return;
+    hideAlert();
+
+    if (state.musicDir === 'spotify_to_yandex') {
+      const total = countMusicTracks();
+      els.musicExportSummary.textContent = `Готово к экспорту: ${state.musicData.playlists.length} плейлистов и ${total} треков в формате «Исполнитель - Название» для импорта в Яндекс Музыку.`;
+      openModal(els.modalMusicExport);
+      return;
+    }
+
+    if (!state.spotifyToken) {
+      startSpotifyOAuth('target');
+      return;
+    }
+
+    state.isRunning = true;
+    state.abortController = new AbortController();
+    els.btnStartMusicTransfer.disabled = true;
+    els.btnPauseMusicTransfer.classList.remove('hidden');
+    els.progressTrack.classList.remove('hidden');
+
+    const totalTracks = countMusicTracks();
+    let done = 0;
+
+    setOrbReadout({ pct: '0%', line: 'Поиск треков в Spotify...', mode: 'active' });
+    appendLog('Старт переноса треков в Spotify...', 'info');
+
+    try {
+      const client = musicCore.createSpotifyClient({ accessToken: state.spotifyToken });
+      const { summary } = await musicCore.importToSpotify(client, state.musicData, {
+        delayMs: 50,
+        signal: state.abortController.signal,
+        onProgress: ({ message }) => {
+          done++;
+          const pct = totalTracks > 0 ? Math.min(100, Math.round((done / totalTracks) * 100)) : 100;
+          els.progressFill.style.width = `${pct}%`;
+          setOrbReadout({ pct: `${pct}%`, line: message });
+          if (orb && done % 4 === 0) orb.pulse(0.35);
+        },
+        onLog: (msg, level) => appendLog(msg, level),
+        onCheckpoint: async () => saveMusicDataLocal(),
+      });
+
+      saveMusicDataLocal();
+      if (summary.stoppedReason === 'aborted') {
+        appendLog('Перенос музыки поставлен на паузу.', 'warn');
+      } else {
+        const msg = `Готово: плейлистов +${summary.playlistsCreated}, треков +${summary.tracksAdded}, лайков +${summary.likedSaved}, не найдено ${summary.notFound}.`;
+        appendLog(msg, 'success');
+        showAlert(msg, summary.notFound > 0 ? 'warn' : 'ok');
+      }
+    } catch (err) {
+      const msg = formatErrorMessage(err, 'Ошибка переноса в Spotify.');
+      appendLog(`Ошибка: ${msg}`, 'error');
+      showAlert(msg, 'err');
+    } finally {
+      state.isRunning = false;
+      state.abortController = null;
+      els.btnPauseMusicTransfer.classList.add('hidden');
+      renderStage();
+    }
+  }
+
+  function openOAuthTab(tab) {
+    els.oauthTabYt.classList.toggle('active', tab === 'yt');
+    els.oauthTabSp.classList.toggle('active', tab === 'sp');
+    els.oauthTabYm.classList.toggle('active', tab === 'ym');
+    els.oauthPaneYt.classList.toggle('hidden', tab !== 'yt');
+    els.oauthPaneSp.classList.toggle('hidden', tab !== 'sp');
+    els.oauthPaneYm.classList.toggle('hidden', tab !== 'ym');
+  }
+
   function openModal(modal) {
     modal.classList.remove('hidden');
   }
@@ -1086,9 +1484,17 @@
     if (window.location.protocol === 'file:') {
       els.fileProtocolBanner.classList.remove('hidden');
       els.currentOriginCode.textContent = 'http://localhost:8080';
+      els.spotifyRedirectCode.textContent = 'http://localhost:8080/';
     } else {
       els.currentOriginCode.textContent = window.location.origin;
+      els.spotifyRedirectCode.textContent = getSpotifyRedirectUri();
     }
+
+    state.appMode = localStorage.getItem(STORAGE_KEYS.appMode) === 'music' ? 'music' : 'youtube';
+    state.musicDir =
+      localStorage.getItem(STORAGE_KEYS.musicDir) === 'spotify_to_yandex'
+        ? 'spotify_to_yandex'
+        : 'yandex_to_spotify';
 
     state.clientId = localStorage.getItem(STORAGE_KEYS.clientId) || DEFAULT_CLIENT_ID;
     try {
@@ -1102,6 +1508,9 @@
       state.clientIds.unshift(state.clientId);
     }
 
+    state.spotifyClientId = localStorage.getItem(STORAGE_KEYS.spotifyClientId) || '';
+    els.spotifyClientIdInput.value = state.spotifyClientId;
+
     const savedLikedMode = localStorage.getItem(STORAGE_KEYS.likedMode);
     if (savedLikedMode === 'rate' || savedLikedMode === 'playlist') {
       state.likedMode = savedLikedMode;
@@ -1114,15 +1523,42 @@
       state.portData = core.normalizePortData(storedData);
     }
 
-    // Top bar modals
+    const storedMusicRaw = localStorage.getItem(STORAGE_KEYS.musicData);
+    if (storedMusicRaw && musicCore) {
+      try {
+        state.musicData = musicCore.normalizeMusicData(JSON.parse(storedMusicRaw));
+      } catch (_) {}
+    }
+
+    await handleSpotifyCallbackIfPresent();
+
+    // Step 1 Mode switcher
+    els.modeYoutubeBtn.addEventListener('click', () => {
+      if (state.isRunning) return;
+      state.appMode = 'youtube';
+      localStorage.setItem(STORAGE_KEYS.appMode, 'youtube');
+      renderStage();
+    });
+    els.modeMusicBtn.addEventListener('click', () => {
+      if (state.isRunning) return;
+      state.appMode = 'music';
+      localStorage.setItem(STORAGE_KEYS.appMode, 'music');
+      renderStage();
+    });
+
+    // OAuth Modal & tabs
     els.btnOpenOAuthModal.addEventListener('click', () => {
       renderSavedClients();
+      openOAuthTab(state.appMode === 'music' ? 'sp' : 'yt');
       openModal(els.modalOAuth);
     });
     els.btnCloseOAuthModal.addEventListener('click', () => closeModal(els.modalOAuth));
     els.modalOAuth.addEventListener('click', (e) => {
       if (e.target === els.modalOAuth) closeModal(els.modalOAuth);
     });
+    els.oauthTabYt.addEventListener('click', () => openOAuthTab('yt'));
+    els.oauthTabSp.addEventListener('click', () => openOAuthTab('sp'));
+    els.oauthTabYm.addEventListener('click', () => openOAuthTab('ym'));
 
     els.btnOpenMenuModal.addEventListener('click', () => {
       renderStage();
@@ -1149,33 +1585,49 @@
 
     els.btnCloseAlert.addEventListener('click', hideAlert);
 
-    // OAuth Client ID save
+    // Save OAuth Client IDs
     els.btnSaveClientId.addEventListener('click', () => {
       const val = els.oauthClientIdInput.value.trim();
       if (!val) return;
       state.clientId = val;
-      if (!state.clientIds.includes(val)) {
-        state.clientIds.unshift(val);
-      }
+      if (!state.clientIds.includes(val)) state.clientIds.unshift(val);
       localStorage.setItem(STORAGE_KEYS.clientId, val);
       localStorage.setItem(STORAGE_KEYS.clientIds, JSON.stringify(state.clientIds));
       els.oauthClientIdInput.value = '';
       renderSavedClients();
       renderStage();
-      showAlert('OAuth Client ID добавлен и активирован.', 'ok');
+      showAlert('YouTube OAuth Client ID добавлен.', 'ok');
+    });
+
+    els.btnSaveSpotifyClientId.addEventListener('click', () => {
+      const val = els.spotifyClientIdInput.value.trim();
+      state.spotifyClientId = val;
+      if (val) {
+        localStorage.setItem(STORAGE_KEYS.spotifyClientId, val);
+        showAlert('Spotify Client ID сохранён.', 'ok');
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.spotifyClientId);
+      }
+      renderStage();
     });
 
     els.btnCopyOrigin.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(els.currentOriginCode.textContent);
         els.btnCopyOrigin.textContent = 'Скопировано';
-        setTimeout(() => {
-          els.btnCopyOrigin.textContent = 'Копировать';
-        }, 1600);
+        setTimeout(() => (els.btnCopyOrigin.textContent = 'Копировать'), 1600);
       } catch (_) {}
     });
 
-    // Main tiles click & keyboard
+    els.btnCopySpotifyRedirect.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(els.spotifyRedirectCode.textContent);
+        els.btnCopySpotifyRedirect.textContent = 'Скопировано';
+        setTimeout(() => (els.btnCopySpotifyRedirect.textContent = 'Копировать'), 1600);
+      } catch (_) {}
+    });
+
+    // YouTube tile events
     els.btnLoadSourceOAuth.addEventListener('click', handleLoadSourceOAuth);
     els.btnLoadSourceOAuth.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -1197,27 +1649,125 @@
       if (state.abortController) state.abortController.abort();
     });
 
+    // Music tile events
+    els.btnSwapMusicDir.addEventListener('click', () => {
+      if (state.isRunning) return;
+      state.musicDir =
+        state.musicDir === 'yandex_to_spotify' ? 'spotify_to_yandex' : 'yandex_to_spotify';
+      localStorage.setItem(STORAGE_KEYS.musicDir, state.musicDir);
+      renderStage();
+    });
+
+    els.btnMusicSourceAction.addEventListener('click', () => {
+      if (state.musicDir === 'yandex_to_spotify') {
+        openModal(els.modalMusicPaste);
+      } else {
+        startSpotifyOAuth('source');
+      }
+    });
+
+    els.btnMusicTargetAction.addEventListener('click', () => {
+      if (state.musicDir === 'yandex_to_spotify') {
+        startSpotifyOAuth('target');
+      } else if (hasAnyMusicData()) {
+        handleStartMusicTransfer();
+      } else {
+        openOAuthTab('ym');
+        openModal(els.modalOAuth);
+      }
+    });
+
+    els.btnStartMusicTransfer.addEventListener('click', handleStartMusicTransfer);
+    els.btnPauseMusicTransfer.addEventListener('click', () => {
+      if (state.abortController) state.abortController.abort();
+    });
+    els.btnToggleMusicLog.addEventListener('click', () => els.logBox.classList.toggle('hidden'));
+
+    els.btnOpenMusicStats.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openModal(els.modalMusicPaste);
+    });
+
+    // Music paste modal
+    els.btnCloseMusicPaste.addEventListener('click', () => closeModal(els.modalMusicPaste));
+    els.modalMusicPaste.addEventListener('click', (e) => {
+      if (e.target === els.modalMusicPaste) closeModal(els.modalMusicPaste);
+    });
+    els.btnApplyMusicPaste.addEventListener('click', () => {
+      if (!musicCore) return;
+      const text = els.musicPasteTextarea.value.trim();
+      if (!text) return;
+      const pls = musicCore.parsePlainTrackList(text, 'Яндекс Музыка');
+      if (pls.length === 0) {
+        showAlert('Не удалось распознать треки. Используйте формат «Исполнитель - Название».', 'warn');
+        return;
+      }
+      state.musicData.playlists.push(...pls);
+      saveMusicDataLocal();
+      closeModal(els.modalMusicPaste);
+      els.musicPasteTextarea.value = '';
+      if (orb) orb.pulse(0.7);
+      renderStage();
+      showAlert(`Добавлено треков: ${countMusicTracks({ playlists: pls })}.`, 'ok');
+    });
+
+    // Music export modal
+    els.btnCloseMusicExport.addEventListener('click', () => closeModal(els.modalMusicExport));
+    els.modalMusicExport.addEventListener('click', (e) => {
+      if (e.target === els.modalMusicExport) closeModal(els.modalMusicExport);
+    });
+    els.btnDownloadMusicTxt.addEventListener('click', () => {
+      if (!musicCore) return;
+      downloadFile(musicCore.exportMusicToText(state.musicData), 'port-yandex-music.txt');
+    });
+    els.btnDownloadMusicCsv.addEventListener('click', () => {
+      if (!musicCore) return;
+      downloadFile(
+        musicCore.exportMusicToCsv(state.musicData),
+        'port-yandex-music.csv',
+        'text/csv;charset=utf-8'
+      );
+    });
+    els.btnDownloadMusicJson.addEventListener('click', () => downloadJsonBackup('port-music'));
+    els.btnCopyMusicTxt.addEventListener('click', async () => {
+      if (!musicCore) return;
+      try {
+        await navigator.clipboard.writeText(musicCore.exportMusicToText(state.musicData));
+        els.btnCopyMusicTxt.textContent = 'Скопировано!';
+        setTimeout(() => (els.btnCopyMusicTxt.textContent = 'Копировать список'), 1600);
+      } catch (_) {}
+    });
+
+    // Menu actions
     els.btnDownloadJsonMenu.addEventListener('click', () => downloadJsonBackup('port-backup'));
     els.btnToggleLog.addEventListener('click', () => els.logBox.classList.toggle('hidden'));
 
     els.btnResetAll.addEventListener('click', async () => {
       if (state.isRunning) return;
-      state.portData = core.createEmptyPortData();
-      state.targetToken = '';
-      state.targetChannel = null;
+      if (state.appMode === 'music') {
+        state.musicData = musicCore ? musicCore.createEmptyMusicData() : { playlists: [], likedTracks: [] };
+        state.spotifyToken = '';
+        state.spotifyUser = null;
+        localStorage.removeItem(STORAGE_KEYS.musicData);
+      } else {
+        state.portData = core.createEmptyPortData();
+        state.targetToken = '';
+        state.targetChannel = null;
+        state.expandedPlaylists.clear();
+        state.playlistItemLimits.clear();
+        await clearPortDataDB();
+      }
       state.logs = [];
-      state.expandedPlaylists.clear();
-      state.playlistItemLimits.clear();
       els.logBox.innerHTML = '';
       els.logBox.classList.add('hidden');
       els.btnToggleLog.classList.add('hidden');
-      await clearPortDataDB();
+      els.btnToggleMusicLog.classList.add('hidden');
       hideAlert();
       closeModal(els.modalMenu);
       renderStage();
     });
 
-    // Explorer tabs & search
+    // YouTube Explorer tabs & search
     els.tabSubs.addEventListener('click', () => {
       state.activeTab = 'subs';
       state.visibleLimit = PAGE_SIZE;
@@ -1256,7 +1806,7 @@
       });
     });
 
-    // File drop tile
+    // File drops: YouTube
     els.sourceDropTile.addEventListener('click', () => els.fileInput.click());
     els.sourceDropTile.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -1279,6 +1829,31 @@
       e.preventDefault();
       els.sourceDropTile.classList.remove('dragover');
       handleFiles(e.dataTransfer.files);
+    });
+
+    // File drops: Music
+    els.musicDropTile.addEventListener('click', () => els.musicFileInput.click());
+    els.musicDropTile.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        els.musicFileInput.click();
+      }
+    });
+    els.musicFileInput.addEventListener('change', (e) => {
+      handleMusicFiles(e.target.files);
+      e.target.value = '';
+    });
+    els.musicDropTile.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      els.musicDropTile.classList.add('dragover');
+    });
+    els.musicDropTile.addEventListener('dragleave', () => {
+      els.musicDropTile.classList.remove('dragover');
+    });
+    els.musicDropTile.addEventListener('drop', (e) => {
+      e.preventDefault();
+      els.musicDropTile.classList.remove('dragover');
+      handleMusicFiles(e.dataTransfer.files);
     });
 
     renderStage();
