@@ -24,6 +24,7 @@
 
   const DEFAULT_CLIENT_ID =
     '198667858252-ltpaevka8uujg41pgg6rr5jf0vgg93dc.apps.googleusercontent.com';
+  const DEFAULT_SPOTIFY_CLIENT_ID = '3d0cf7003f504a659c8bb3e2563d2690';
 
   const IDB_NAME = 'yt_port_db_v1';
   const IDB_STORE = 'state';
@@ -40,7 +41,7 @@
     musicDir: 'yandex_to_spotify', // 'yandex_to_spotify' | 'spotify_to_yandex'
     clientId: DEFAULT_CLIENT_ID,
     clientIds: [DEFAULT_CLIENT_ID],
-    spotifyClientId: '',
+    spotifyClientId: DEFAULT_SPOTIFY_CLIENT_ID,
     spotifyToken: '',
     spotifyUser: null,
     portData: core.createEmptyPortData(),
@@ -435,7 +436,8 @@
 
     const verifier = localStorage.getItem(STORAGE_KEYS.spotifyPkceVerifier) || '';
     const role = localStorage.getItem(STORAGE_KEYS.spotifyPkceRole) || 'target';
-    const clientId = localStorage.getItem(STORAGE_KEYS.spotifyClientId) || '';
+    const clientId =
+      localStorage.getItem(STORAGE_KEYS.spotifyClientId) || DEFAULT_SPOTIFY_CLIENT_ID;
     localStorage.removeItem(STORAGE_KEYS.spotifyPkceVerifier);
     localStorage.removeItem(STORAGE_KEYS.spotifyPkceRole);
     localStorage.removeItem(STORAGE_KEYS.spotifyPkceState);
